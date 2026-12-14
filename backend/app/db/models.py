@@ -46,6 +46,14 @@ class Connection(Base):
     last_sync_total: Mapped[int | None] = mapped_column(Integer)
     last_sync_created: Mapped[int | None] = mapped_column(Integer)
     last_sync_updated: Mapped[int | None] = mapped_column(Integer)
+    # Tickets do último sync que vieram com o histórico real de status
+    last_sync_with_history: Mapped[int | None] = mapped_column(Integer)
+    # Preenchido enquanto um sync roda em segundo plano
+    sync_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Segredo do webhook desta conexão (cifrado): valida a assinatura de cada chamada da ferramenta
+    webhook_secret_encrypted: Mapped[str | None] = mapped_column(Text)
+    last_webhook_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 class Issue(Base):
     __tablename__ = "issues"

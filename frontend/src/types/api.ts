@@ -167,9 +167,29 @@ export interface SavedConnection {
     total: number | null;
     created: number | null;
     updated: number | null;
+    // Tickets que vieram com o histórico real de status
+    with_history: number | null;
   } | null;
+  // Sync em segundo plano: a tela acompanha até virar false
+  sync_running: boolean;
+  sync_started_at: string | null;
+  webhook: ConnectionWebhook;
 }
 
-export interface ConnectionSyncResult extends ConnectorSyncResult {
+export type LastSync = NonNullable<SavedConnection["last_sync"]>;
+
+export interface ConnectionWebhook {
+  supported: boolean;
+  enabled: boolean;
+  // Relativo à URL pública da API
+  path: string;
+  last_received_at: string | null;
+  // Passo a passo para configurar na ferramenta
+  setup: string;
+}
+
+export interface ConnectionSyncStart {
+  // false: já havia um sync rodando para a conexão
+  started: boolean;
   connection: SavedConnection;
 }

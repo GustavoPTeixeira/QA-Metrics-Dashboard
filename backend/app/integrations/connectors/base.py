@@ -7,12 +7,16 @@ ConnectorMapping, que cada time pode sobrescrever.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import ipaddress
 import os
 import socket
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import httpx
@@ -94,6 +98,17 @@ class Connector(ABC):
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         raise NotImplementedError(f"{self.label} webhooks are not supported yet")
 
+    # Como a ferramenta configura o webhook desta conexão (mostrado no painel de conexões)
+    webhook_setup: ClassVar[str] = ""
+
+    def verify_webhook(self, headers: Mapping[str, str], body: bytes, secret: str) -> bool:
+        """A chamada veio mesmo da ferramenta? Cada uma prova de um jeito (assinatura, senha...)."""
+        return False
+
+    def webhook_action(self, headers: Mapping[str, str], payload: dict[str, Any]) -> str:
+        """"ticket" para gravar, "ping" para o teste de configuração, "ignore" para o resto."""
+        return "ticket"
+
 
 ALLOWED_HOSTS_ENV = "CONNECTOR_ALLOWED_HOSTS"
 
@@ -157,6 +172,26 @@ def http_client(transport: httpx.BaseTransport | None = None, **kwargs: Any) -> 
     hooks = dict(kwargs.pop("event_hooks", None) or {})
     hooks["request"] = [_guard_request, *hooks.get("request", [])]
     return httpx.Client(transport=transport, event_hooks=hooks, **kwargs)
+
+
+def signature_matches(secret: str, body: bytes, header_value: str | None) -> bool:
+    """Assinatura HMAC-SHA256 no formato "sha256=<hex>" (GitHub, Jira)."""
+    if not header_value or not header_value.startswith("sha256="):
+        return False
+    expected = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header_value.removeprefix("sha256="))
+
+
+def basic_auth_password_matches(secret: str, header_value: str | None) -> bool:
+    """Senha de um header Authorization: Basic (o usuário é ignorado)."""
+    if not header_value or not header_value.lower().startswith("basic "):
+        return False
+    try:
+        decoded = base64.b64decode(header_value[6:].strip(), validate=True).decode()
+    except (ValueError, UnicodeDecodeError):
+        return False
+    _, _, password = decoded.partition(":")
+    return hmac.compare_digest(password.encode(), secret.encode())
 
 
 def check_response(res: httpx.Response, label: str) -> None:

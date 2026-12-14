@@ -10,7 +10,7 @@ import {
   ConnectorPreview,
   SavedConnection,
 } from "@/types/api";
-import { describeSync } from "@/lib/sync";
+import { Notice } from "@/lib/sync";
 import {
   createConnection,
   previewConnection,
@@ -19,16 +19,11 @@ import {
   updateConnection,
 } from "@/lib/api";
 
-export interface EditorResult {
-  message: string;
-  tone: "ok" | "error";
-}
-
 interface ConnectionEditorProps {
   connectors: ConnectorInfo[];
   // Ausente: nova conexão
   existing?: SavedConnection;
-  onDone: (result: EditorResult) => void;
+  onDone: (result: Notice) => void;
   onCancel: () => void;
 }
 
@@ -143,10 +138,13 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
         config: configBody(),
         mapping: mappingBody(),
       });
-      // Primeira importação logo depois de salvar; se falhar, a conexão fica salva com o erro registrado
+      // Primeira importação em segundo plano; o painel acompanha e mostra o resultado quando terminar
       try {
-        const result = await syncConnection(created.id);
-        onDone({ tone: "ok", message: describeSync(finalName, result) });
+        await syncConnection(created.id);
+        onDone({
+          tone: "ok",
+          message: `Connected "${finalName}". The first sync is running; the result shows up here when it finishes.`,
+        });
       } catch (err) {
         onDone({
           tone: "error",
@@ -294,7 +292,7 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
           >
             {busy === "save" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {existing ? (busy === "save" ? "Saving..." : "Save changes") : busy === "save" ? "Saving and syncing..." : "Save and sync"}
+            {existing ? (busy === "save" ? "Saving..." : "Save changes") : busy === "save" ? "Saving..." : "Save and sync"}
           </button>
         </div>
       </div>

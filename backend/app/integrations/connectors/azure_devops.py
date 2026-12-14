@@ -11,6 +11,7 @@ from app.integrations.connectors.base import (
     Connector,
     RawTicket,
     StatusChange,
+    basic_auth_password_matches,
     check_response,
     display_name,
     flatten_value,
@@ -67,9 +68,26 @@ class AzureDevOpsConnector(Connector):
             module_source="field:area",
         )
 
+    webhook_setup = (
+        "Project settings > Service hooks > Create subscription > Web Hooks. "
+        "Events: Work item created and Work item updated. URL: the URL below. "
+        "Basic authentication: any username, and the secret below as the password."
+    )
+
+    def verify_webhook(self, headers, body: bytes, secret: str) -> bool:
+        return basic_auth_password_matches(secret, headers.get("authorization"))
+
+    def webhook_action(self, headers, payload: dict[str, Any]) -> str:
+        if payload.get("eventType") in ("workitem.created", "workitem.updated", "workitem.restored"):
+            return "ticket"
+        return "ignore"
+
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         resource = payload.get("resource", payload)
         work_item_id = resource.get("workItemId") or resource.get("id") or 0
+        # "workitem.updated" manda só os campos alterados em "fields"; o item completo vem em "revision"
+        if isinstance(resource.get("revision"), dict):
+            resource = {**resource["revision"], "_links": resource["revision"].get("_links") or resource.get("_links")}
 
         # Webhooks de update mandam {"oldValue", "newValue"}; a API manda o valor direto
         fields: dict[str, Any] = {}

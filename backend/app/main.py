@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,12 +7,21 @@ from app.api.metrics import router as metrics_router
 from app.api.ingest import router as ingest_router
 from app.api.webhooks import router as webhooks_router
 from app.api.connectors import router as connectors_router
-from app.api.connections import router as connections_router
+from app.api.connections import recover_interrupted_syncs, router as connections_router
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Syncs em segundo plano rodam neste processo: os que estavam no meio quando ele caiu não terminam
+    recover_interrupted_syncs()
+    yield
+
 
 app = FastAPI(
     title="QA Metrics Dashboard API",
     description="API de Governança de Qualidade de Engenharia",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Configuração de CORS para permitir requisições do Frontend.

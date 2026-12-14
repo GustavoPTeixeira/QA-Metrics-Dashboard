@@ -1,7 +1,7 @@
 import {
   BoardTicket,
   ConnectionMapping,
-  ConnectionSyncResult,
+  ConnectionSyncStart,
   ConnectorInfo,
   ConnectorPreview,
   DashboardKPIsResponse,
@@ -147,6 +147,24 @@ export function previewConnection(id: string, body: Partial<ConnectorRequest>) {
   return backendRequest<ConnectorPreview>(`connections/${id}/preview`, { method: "POST", body });
 }
 
+// Começa o sync em segundo plano; o resultado aparece em last_sync quando sync_running volta a false
 export function syncConnection(id: string) {
-  return backendRequest<ConnectionSyncResult>(`connections/${id}/sync`, { method: "POST", body: {} });
+  return backendRequest<ConnectionSyncStart>(`connections/${id}/sync`, { method: "POST", body: {} });
+}
+
+// O segredo só vem nesta resposta
+export function enableWebhook(id: string) {
+  return backendRequest<{ secret: string; connection: SavedConnection }>(`connections/${id}/webhook`, {
+    method: "POST",
+    body: {},
+  });
+}
+
+export function disableWebhook(id: string) {
+  return backendRequest<SavedConnection>(`connections/${id}/webhook`, { method: "DELETE" });
+}
+
+// URL que a ferramenta chama: a API pública, não o proxy do dashboard
+export function webhookUrl(path: string): string {
+  return `${API_BASE_URL.replace(/\/+$/, "")}${path}`;
 }

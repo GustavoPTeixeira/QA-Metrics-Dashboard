@@ -1,10 +1,14 @@
+import json
 from typing import Any
-from fastapi import APIRouter, Depends, Query, status
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.connectors import (
     ConnectorRequest,
+    build_mapping,
     fetch_raw_tickets,
     process_ticket,
     resolve_connector,
@@ -12,14 +16,66 @@ from app.api.connectors import (
 )
 from app.api.deps import get_db
 from app.api.ingest import verify_api_key
+from app.db.models import Connection, utcnow
 from app.integrations.alerts import dispatch_slack_alert, evaluate_governance_alerts
 from app.integrations.connectors import (
+    normalize,
     parse_azure_devops_webhook,
     parse_github_issue_webhook,
     parse_jira_issue_webhook,
 )
 
+from app.security import SecretUnreadable, decrypt_json
+
 router = APIRouter(prefix="/webhooks", tags=["Webhooks & Alerts"])
+
+# Webhooks de verdade raramente passam de algumas dezenas de KB
+MAX_WEBHOOK_BYTES = 1_000_000
+
+
+@router.post("/connections/{connection_id}", status_code=status.HTTP_200_OK)
+async def connection_webhook(connection_id: str, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """
+    Webhook de uma conexão salva. Sem X-API-Key: a ferramenta prova a origem do jeito dela
+    (assinatura HMAC no GitHub e no Jira, senha Basic no Azure DevOps) com o segredo da conexão,
+    e o ticket é traduzido com o mapping do time.
+    """
+    body = await request.body()
+    if len(body) > MAX_WEBHOOK_BYTES:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "Payload too large")
+    return await run_in_threadpool(_handle_connection_webhook, db, connection_id, request.headers, body)
+
+
+def _handle_connection_webhook(db: Session, connection_id: str, headers: Any, body: bytes) -> dict[str, Any]:
+    conn = db.get(Connection, connection_id)
+    # Mesma resposta para conexão inexistente e webhook desligado: não revela quais ids existem
+    if conn is None or not conn.webhook_secret_encrypted:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Webhook not found")
+    connector = resolve_connector(conn.provider)
+    try:
+        secret = decrypt_json(conn.webhook_secret_encrypted)["secret"]
+    except SecretUnreadable:
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Webhook secret can't be read; generate a new one in Connections."
+        ) from None
+    if not connector.verify_webhook(headers, body, secret):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid webhook signature")
+
+    try:
+        payload = json.loads(body)
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Webhook body must be JSON") from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Webhook body must be a JSON object")
+
+    conn.last_webhook_at = utcnow()
+    action = connector.webhook_action(headers, payload)
+    if action != "ticket":
+        db.commit()
+        return {"status": action}
+
+    mapping = build_mapping(connector, conn.mapping)
+    return process_ticket(normalize(connector.parse_webhook(payload), mapping), db, connection_id=conn.id)
 
 
 class JiraSyncRequest(BaseModel):
@@ -44,7 +100,7 @@ class AzureDevOpsSyncRequest(BaseModel):
     max_results: int = 50
 
 
-@router.post("/github", status_code=status.HTTP_200_OK)
+@router.post("/github", status_code=status.HTTP_200_OK, deprecated=True)
 def handle_github_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
@@ -53,7 +109,7 @@ def handle_github_webhook(
     return process_ticket(parse_github_issue_webhook(payload), db)
 
 
-@router.post("/jira", status_code=status.HTTP_200_OK)
+@router.post("/jira", status_code=status.HTTP_200_OK, deprecated=True)
 def handle_jira_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
@@ -62,7 +118,7 @@ def handle_jira_webhook(
     return process_ticket(parse_jira_issue_webhook(payload), db)
 
 
-@router.post("/azure-devops", status_code=status.HTTP_200_OK)
+@router.post("/azure-devops", status_code=status.HTTP_200_OK, deprecated=True)
 def handle_azure_devops_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),

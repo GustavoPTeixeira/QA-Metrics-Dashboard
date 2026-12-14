@@ -12,6 +12,7 @@ from app.integrations.connectors.base import (
     RawTicket,
     StatusChange,
     check_response,
+    signature_matches,
     display_name,
     flatten_value,
     http_client,
@@ -82,6 +83,22 @@ class JiraConnector(Connector):
             default_type=IssueType.BUG,
             module_source="field:components",
         )
+
+    webhook_setup = (
+        "Jira Settings > System > WebHooks > Create a WebHook. URL: the URL below. "
+        "Secret: the secret below. Events: Issue created and Issue updated "
+        "(optionally with the same JQL as this connection)."
+    )
+
+    def verify_webhook(self, headers, body: bytes, secret: str) -> bool:
+        signature = headers.get("x-hub-signature") or headers.get("x-hub-signature-256")
+        return signature_matches(secret, body, signature)
+
+    def webhook_action(self, headers, payload: dict[str, Any]) -> str:
+        event = payload.get("webhookEvent")
+        if event in ("jira:issue_created", "jira:issue_updated") and payload.get("issue"):
+            return "ticket"
+        return "ignore"
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         issue = payload.get("issue", payload)

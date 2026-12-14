@@ -449,9 +449,10 @@ def test_saved_connection_reports_partial_history(client, monkeypatch, secret_ke
         json={"name": "QA", "provider": "trello", "config": SAVED_TRELLO_CONFIG},
         headers=API_HEADERS,
     ).json()
-    res = client.post(f"/api/connections/{conn['id']}/sync", headers=API_HEADERS).json()
-    assert res["with_history"] == 0
-    assert "change history imported for 0" in res["connection"]["last_sync"]["message"]
+    assert client.post(f"/api/connections/{conn['id']}/sync", headers=API_HEADERS).status_code == 202
+    last = client.get(f"/api/connections/{conn['id']}", headers=API_HEADERS).json()["last_sync"]
+    assert last["with_history"] == 0
+    assert "change history imported for 0" in last["message"]
 
 
 # ---------------------------------------------------------------- ingest com histórico

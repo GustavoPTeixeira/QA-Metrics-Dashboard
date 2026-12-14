@@ -20,9 +20,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # Revisões que um banco criado por create_all pode ter, da mais nova para a mais antiga
 _LEGACY_FINGERPRINTS = [
-    ("b7e4d2a9c1f0", lambda tables, issue_cols: "connections" in tables),
-    ("a1f3c9e2b7d4", lambda tables, issue_cols: "provider" in issue_cols),
-    ("56e557bd7a6d", lambda tables, issue_cols: True),
+    ("c4f8e1a2d3b5", lambda tables, cols: "webhook_secret_encrypted" in cols.get("connections", set())),
+    ("b7e4d2a9c1f0", lambda tables, cols: "connections" in tables),
+    ("a1f3c9e2b7d4", lambda tables, cols: "provider" in cols["issues"]),
+    ("56e557bd7a6d", lambda tables, cols: True),
 ]
 
 
@@ -42,8 +43,12 @@ def upgrade_database(database_url: str) -> None:
         inspector = inspect(engine)
         tables = set(inspector.get_table_names())
         if "issues" in tables and "alembic_version" not in tables:
-            issue_cols = {c["name"] for c in inspector.get_columns("issues")}
-            revision = next(rev for rev, matches in _LEGACY_FINGERPRINTS if matches(tables, issue_cols))
+            cols = {
+                table: {c["name"] for c in inspector.get_columns(table)}
+                for table in ("issues", "connections")
+                if table in tables
+            }
+            revision = next(rev for rev, matches in _LEGACY_FINGERPRINTS if matches(tables, cols))
             logger.warning("Database has no migration history; marking it at %s before upgrading.", revision)
             command.stamp(cfg, revision)
     finally:

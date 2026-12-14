@@ -110,7 +110,7 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 
 ### M2 — Reliable sync
 
-Branch: `m2-reliable-sync`. Slice 1 (saved connections) and slice 2 (complete import) done — 108 backend tests passing.
+Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete import) and the slice 3 fixes (background sync, connection webhooks) done — 116 backend tests passing.
 
 | Item | Notes |
 |------|-------|
@@ -122,7 +122,10 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections) and slice 2 (complete im
 | ✅ Import change history | Jira changelog (plus `/status` categories for custom statuses), GitHub close/reopen events, Azure DevOps reporting revisions, Trello list moves and archiving. Transitions come from the tool with real dates, so MTTR and reopen are right from the first import. Where a feed hits its cap, only tickets fully covered get history; the rest keep the rebuilt transitions, and the sync result says how many. |
 | ✅ Host allowlist (SSRF) | Private, loopback, link-local and cloud-metadata addresses are refused, redirects included. Internal servers (e.g. Azure DevOps Server) go in `CONNECTOR_ALLOWED_HOSTS`. Known gap: DNS rebinding between the check and the request. |
 | ✅ No alert storm on import | A sync only pages Slack for P1s created in the last 24h or that changed since the last sync; webhooks unchanged. |
-| Scheduled incremental sync (`updated since`) + background runs | Large syncs run inside the HTTP request today. Plus webhooks where the tool supports them, attached to a saved connection so they use its mapping. |
+| ✅ Background sync (fix) | Sync now answers at once and runs in the API process; the panel shows "Syncing..." and the result when it ends. One sync per connection at a time; runs cut by a restart show as interrupted. Needs a single API process (no `--workers`). |
+| ✅ Webhooks per connection (fix) | The old endpoints required `X-API-Key`, which GitHub and Jira webhooks can't send, and ignored the team mapping. Each connection now has its own URL, checked with the tool's own proof (HMAC signature for GitHub/Jira, Basic password for Azure DevOps) and mapped with the connection's mapping. Secret shown once, can be rotated or turned off; the panel shows the last call received. Trello webhooks not supported yet. Also fixed: Azure DevOps "work item updated" payloads lost the title (only changed fields were read). |
+| Scheduled automatic sync (feature — **awaiting decision**) | Proposal: every 30 min per connection, adjustable/off, incremental (changed since last sync), plus a "Full resync" button. |
+| Tickets removed at the source (feature — **awaiting decision**) | Today they stay on the board and in metrics forever. Proposal: mark "removed at source", keep visible, leave out of metrics. Webhook delete events are ignored until this is decided. |
 | Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
 | Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
 

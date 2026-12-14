@@ -11,6 +11,7 @@ from app.integrations.connectors.base import (
     RawTicket,
     StatusChange,
     check_response,
+    signature_matches,
     display_name,
     http_client,
     parse_iso_datetime,
@@ -73,6 +74,24 @@ class GitHubConnector(Connector):
             module_source="labels",
             module_label_prefix="module:",
         )
+
+    webhook_setup = (
+        "Repository Settings > Webhooks > Add webhook. Payload URL: the URL below. "
+        "Content type: application/json. Secret: the secret below. "
+        'Events: "Let me select individual events" > Issues.'
+    )
+
+    def verify_webhook(self, headers, body: bytes, secret: str) -> bool:
+        return signature_matches(secret, body, headers.get("x-hub-signature-256"))
+
+    def webhook_action(self, headers, payload: dict[str, Any]) -> str:
+        event = headers.get("x-github-event")
+        if event == "ping":
+            return "ping"
+        # Só eventos de issue; "deleted" fica para quando decidirmos o que fazer com tickets removidos
+        if event != "issues" or payload.get("action") == "deleted":
+            return "ignore"
+        return "ticket"
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         action = payload.get("action", "opened")

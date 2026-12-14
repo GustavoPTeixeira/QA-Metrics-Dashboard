@@ -15,7 +15,7 @@ from app.security import _fernet, decrypt_json
 # Mesma API falsa do Trello e mesmo client dos testes de conectores
 from test_connectors import API_HEADERS, TRELLO_CONFIG, TRELLO_TOKEN, client, trello_api  # noqa: F401
 
-HEAD = "b7e4d2a9c1f0"
+HEAD = "c4f8e1a2d3b5"
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +31,16 @@ def _create(client, **overrides):
     res = client.post("/api/connections", json=body, headers=API_HEADERS)
     assert res.status_code == 201, res.text
     return res.json()
+
+
+def _sync(client, connection_id, **body):
+    """Dispara o sync (202) e devolve a conexão depois dele; o TestClient roda a tarefa antes de responder."""
+    res = client.post(f"/api/connections/{connection_id}/sync", json=body or None, headers=API_HEADERS)
+    assert res.status_code == 202, res.text
+    assert res.json()["started"] is True and res.json()["connection"]["sync_running"] is True
+    after = client.get(f"/api/connections/{connection_id}", headers=API_HEADERS)
+    assert after.json()["sync_running"] is False
+    return after
 
 
 def _use_trello(monkeypatch, seen=None, fail_status=None):
@@ -145,18 +155,16 @@ def test_preview_uses_saved_credentials_and_tryout_mapping_without_saving(client
 def test_sync_uses_saved_mapping_links_tickets_and_records_status(client):
     conn = _create(client, mapping={"status_map": {"Blocked": "In Progress"}})
 
-    res = client.post(f"/api/connections/{conn['id']}/sync", headers=API_HEADERS)
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert (body["synced_total"], body["created"], body["updated"]) == (4, 4, 0)
-    assert body["connection"]["ticket_count"] == 4
-    last = body["connection"]["last_sync"]
+    after = _sync(client, conn["id"]).json()
+    assert after["ticket_count"] == 4
+    last = after["last_sync"]
     assert last["status"] == "ok" and (last["total"], last["created"], last["updated"]) == (4, 4, 0)
+    assert last["with_history"] == 4
     # Com fuso: o navegador calcula "há 5 min" a partir disso
     assert last["at"].endswith("+00:00")
 
-    res = client.post(f"/api/connections/{conn['id']}/sync", json={"max_results": 500}, headers=API_HEADERS)
-    assert (res.json()["created"], res.json()["updated"]) == (0, 4)
+    last = _sync(client, conn["id"], max_results=500).json()["last_sync"]
+    assert (last["created"], last["updated"]) == (0, 4)
 
     with client.session_factory() as session:
         issues = session.query(Issue).all()
@@ -172,12 +180,7 @@ def test_failed_sync_is_recorded_without_leaking_credentials(client, monkeypatch
     conn = _create(client)
     _use_trello(monkeypatch, fail_status=401)
 
-    res = client.post(f"/api/connections/{conn['id']}/sync", headers=API_HEADERS)
-    assert res.status_code == 400
-    assert "Trello returned HTTP 401" in res.json()["detail"]
-    assert TRELLO_TOKEN not in res.text
-
-    after = client.get(f"/api/connections/{conn['id']}", headers=API_HEADERS)
+    after = _sync(client, conn["id"])
     last = after.json()["last_sync"]
     assert last["status"] == "error" and "HTTP 401" in last["message"]
     assert last["total"] is None
@@ -202,12 +205,12 @@ def test_credentials_saved_with_another_key_ask_to_be_entered_again(client, monk
     assert client.patch(url, json={"config": {"board": "AbCd1234"}}, headers=API_HEADERS).status_code == 422
     res = client.patch(url, json={"config": TRELLO_CONFIG}, headers=API_HEADERS)
     assert res.json()["credentials_ok"] is True
-    assert client.post(f"{url}/sync", headers=API_HEADERS).status_code == 200
+    assert _sync(client, conn["id"]).json()["last_sync"]["status"] == "ok"
 
 
 def test_delete_removes_connection_but_keeps_imported_tickets(client):
     conn = _create(client)
-    client.post(f"/api/connections/{conn['id']}/sync", headers=API_HEADERS)
+    _sync(client, conn["id"])
 
     res = client.delete(f"/api/connections/{conn['id']}", headers=API_HEADERS)
     assert res.status_code == 204

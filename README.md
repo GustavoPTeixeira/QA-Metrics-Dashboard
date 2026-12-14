@@ -107,12 +107,12 @@ A API do backend fornece contratos tipados e documentados automaticamente pelo S
 | `GET` `POST` | `/api/connections` | Conexões salvas (credenciais cifradas, nunca devolvidas) | `X-API-Key` |
 | `GET` `PATCH` `DELETE` | `/api/connections/{id}` | Detalhe, edição (credencial vazia mantém a salva) e remoção | `X-API-Key` |
 | `POST` | `/api/connections/{id}/preview` | Preview com as credenciais salvas e mudanças ainda não salvas | `X-API-Key` |
-| `POST` | `/api/connections/{id}/sync` | Importa os tickets e registra o status do sync | `X-API-Key` |
+| `POST` | `/api/connections/{id}/sync` | Começa o sync em segundo plano (`202`); o resultado aparece em `last_sync` | `X-API-Key` |
+| `POST` `DELETE` | `/api/connections/{id}/webhook` | Liga o webhook da conexão (o segredo só aparece nesta resposta) ou desliga | `X-API-Key` |
+| `POST` | `/api/webhooks/connections/{id}` | Webhook de uma conexão salva: assinatura do GitHub/Jira ou senha Basic do Azure DevOps, com o mapping do time | Segredo da conexão |
 | `POST` | `/api/ingest/test-run` | Ingestão idempotente de relatórios de testes de CI/CD | `X-API-Key` |
 | `POST` | `/api/ingest/issue` | Ingestão ou atualização de defeitos (contrato canônico) | `X-API-Key` |
-| `POST` | `/api/webhooks/github` | Webhook nativo do GitHub Issues com alerta P1 automático | `X-API-Key` |
-| `POST` | `/api/webhooks/jira` | Webhook nativo do Jira com mapeamento de prioridade/status | `X-API-Key` |
-| `POST` | `/api/webhooks/azure-devops` | Webhook nativo do Azure DevOps Boards (Service Hooks) | `X-API-Key` |
+| `POST` | `/api/webhooks/{github,jira,azure-devops}` | *Deprecated:* use o webhook da conexão (GitHub e Jira não conseguem mandar `X-API-Key`) | `X-API-Key` |
 | `POST` | `/api/webhooks/sync/{jira,github,azure-devops}` | *Deprecated:* use `/api/connections` | `X-API-Key` |
 | `POST` | `/api/webhooks/alerts/evaluate` | Avalia violações de SLA e quarentena e dispara alertas Slack | `X-API-Key` |
 
@@ -140,6 +140,8 @@ docker compose up --build
 ```
 - **Dashboard UI:** `http://localhost:3000`
 - **API & Swagger Docs:** `http://localhost:8000/docs`
+
+Os syncs rodam em segundo plano dentro do processo da API: rode o backend com um processo só (o padrão do Docker e do `uvicorn`), sem `--workers`. Se o servidor reiniciar no meio de um sync, a conexão mostra o sync como interrompido.
 
 O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. Dados de demonstração só são carregados num banco vazio (`SEED_DEMO_DATA=0` para começar vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
 
