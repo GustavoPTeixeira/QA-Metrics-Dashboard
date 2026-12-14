@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CloudDownload, Kanban, Loader2 } from "lucide-react";
+import { CloudDownload, Kanban } from "lucide-react";
 import { BoardTicket } from "@/types/api";
-import { syncExternalBoard } from "@/lib/api";
+import { ConnectorPanel } from "./ConnectorPanel";
 
 interface BoardExplorerProps {
   tickets: BoardTicket[];
@@ -34,62 +34,6 @@ const STATUS_BADGE: Record<string, string> = {
 
 export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
   const [showSyncModal, setShowSyncModal] = useState(false);
-  const [provider, setProvider] = useState<"jira" | "github" | "azure-devops">("jira");
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [syncMessage, setSyncMessage] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
-
-  const [jiraUrl, setJiraUrl] = useState("");
-  const [jiraEmail, setJiraEmail] = useState("");
-  const [jiraToken, setJiraToken] = useState("");
-  const [jiraProject, setJiraProject] = useState("");
-
-  const [githubRepo, setGithubRepo] = useState("");
-  const [githubToken, setGithubToken] = useState("");
-
-  const [adoOrgUrl, setAdoOrgUrl] = useState("");
-  const [adoProject, setAdoProject] = useState("");
-  const [adoPat, setAdoPat] = useState("");
-
-  const handleSync = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSyncing(true);
-    setSyncMessage(null);
-    setSyncError(null);
-
-    try {
-      let payload: Record<string, unknown> = {};
-      if (provider === "jira") {
-        payload = {
-          base_url: jiraUrl,
-          email: jiraEmail,
-          api_token: jiraToken,
-          project_key: jiraProject,
-        };
-      } else if (provider === "github") {
-        payload = {
-          repo_full_name: githubRepo,
-          token: githubToken || null,
-        };
-      } else {
-        payload = {
-          org_url: adoOrgUrl,
-          project: adoProject,
-          pat: adoPat,
-        };
-      }
-
-      const res = await syncExternalBoard(provider, payload);
-      setSyncMessage(
-        `Synced ${res.synced_total} tickets (${res.created} new, ${res.updated} updated).`
-      );
-      onSyncComplete();
-    } catch (err) {
-      setSyncError(err instanceof Error ? err.message : "Board sync failed.");
-    } finally {
-      setIsSyncing(false);
-    }
-  };
 
   return (
     <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-6 shadow-sm space-y-5">
@@ -103,147 +47,22 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
               Live Defect Board &amp; External Integrations
             </h2>
             <p className="text-xs text-slate-400">
-              Unified stream of Jira, GitHub Issues, and Azure DevOps work items
+              Tickets from Jira, GitHub, Azure DevOps and Trello in one place
             </p>
           </div>
         </div>
 
         <button
           onClick={() => setShowSyncModal(!showSyncModal)}
+          aria-expanded={showSyncModal}
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors self-start sm:self-auto"
         >
           <CloudDownload className="w-4 h-4" />
-          {showSyncModal ? "Hide Board Connector" : "Connect Jira / GitHub / ADO"}
+          {showSyncModal ? "Hide connector" : "Connect a tool"}
         </button>
       </div>
 
-      {showSyncModal && (
-        <form
-          onSubmit={handleSync}
-          className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-4"
-        >
-          <div className="flex items-center gap-2">
-            {(["jira", "github", "azure-devops"] as const).map((p) => (
-              <button
-                type="button"
-                key={p}
-                onClick={() => setProvider(p)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                  provider === p
-                    ? "bg-indigo-600/20 text-indigo-300 border-indigo-500/40"
-                    : "bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200"
-                }`}
-              >
-                {p === "jira"
-                  ? "Jira Cloud"
-                  : p === "github"
-                  ? "GitHub Issues"
-                  : "Azure DevOps Boards"}
-              </button>
-            ))}
-          </div>
-
-          {provider === "jira" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                required
-                placeholder="Jira URL (https://your-org.atlassian.net)"
-                value={jiraUrl}
-                onChange={(e) => setJiraUrl(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                required
-                type="email"
-                placeholder="Atlassian Email"
-                value={jiraEmail}
-                onChange={(e) => setJiraEmail(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                required
-                type="password"
-                placeholder="Atlassian API Token"
-                value={jiraToken}
-                onChange={(e) => setJiraToken(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                required
-                placeholder="Project Key (e.g. QA or KAN)"
-                value={jiraProject}
-                onChange={(e) => setJiraProject(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-            </div>
-          )}
-
-          {provider === "github" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                required
-                placeholder="owner/repository (e.g. fastapi/fastapi)"
-                value={githubRepo}
-                onChange={(e) => setGithubRepo(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                type="password"
-                placeholder="GitHub Personal Access Token (optional for public repos)"
-                value={githubToken}
-                onChange={(e) => setGithubToken(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-            </div>
-          )}
-
-          {provider === "azure-devops" && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <input
-                required
-                placeholder="Org URL (https://dev.azure.com/your-org)"
-                value={adoOrgUrl}
-                onChange={(e) => setAdoOrgUrl(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                required
-                placeholder="Project Name"
-                value={adoProject}
-                onChange={(e) => setAdoProject(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-              <input
-                required
-                type="password"
-                placeholder="Personal Access Token (PAT)"
-                value={adoPat}
-                onChange={(e) => setAdoPat(e.target.value)}
-                className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
-              />
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-4">
-            <div className="text-xs">
-              {syncMessage && (
-                <span className="text-emerald-400 font-medium">{syncMessage}</span>
-              )}
-              {syncError && (
-                <span className="text-rose-400 font-medium">{syncError}</span>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={isSyncing}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white transition-colors disabled:opacity-50"
-            >
-              {isSyncing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {isSyncing ? "Syncing Board..." : "Sync Tickets Now"}
-            </button>
-          </div>
-        </form>
-      )}
+      {showSyncModal && <ConnectorPanel onSyncComplete={onSyncComplete} />}
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm text-left border-collapse">

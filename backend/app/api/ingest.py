@@ -180,25 +180,23 @@ def ingest_issue(
 
         if payload.status == IssueStatus.RESOLVED and not issue.resolved_at:
             issue.resolved_at = payload.resolved_at or now
+        if payload.status == IssueStatus.CLOSED and payload.resolved_at and not issue.resolved_at:
+            issue.resolved_at = payload.resolved_at
         if payload.status == IssueStatus.CLOSED and not issue.closed_at:
             issue.closed_at = payload.closed_at or now
 
         status_changed = old_status != payload.status
         if status_changed:
-            # Usa o timestamp real do provedor quando disponível, para não distorcer o MTTR
-            transitioned_at = now
-            if payload.status == IssueStatus.RESOLVED and payload.resolved_at:
-                transitioned_at = payload.resolved_at
-            elif payload.status == IssueStatus.CLOSED and payload.closed_at:
-                transitioned_at = payload.closed_at
-            transition = IssueTransition(
-                issue_id=issue.id,
-                from_status=old_status,
-                to_status=payload.status,
-                transitioned_at=transitioned_at,
-                actor=payload.actor,
-            )
-            db.add(transition)
+            for from_status, to_status, transitioned_at in _update_transitions(old_status, payload, now):
+                db.add(
+                    IssueTransition(
+                        issue_id=issue.id,
+                        from_status=from_status,
+                        to_status=to_status,
+                        transitioned_at=transitioned_at,
+                        actor=payload.actor,
+                    )
+                )
 
         db.commit()
         response.status_code = status.HTTP_200_OK
@@ -245,6 +243,28 @@ def _apply_source_context(issue: Issue, payload: IssueIngestPayload) -> None:
     issue.raw_status = payload.raw_status
     issue.source_url = payload.source_url
     issue.labels = payload.labels
+
+
+def _update_transitions(
+    old_status: IssueStatus, payload: IssueIngestPayload, now: datetime
+) -> list[tuple[IssueStatus, IssueStatus, datetime]]:
+    """
+    Transições de um ticket que mudou de status. Usa o timestamp real do provedor quando
+    disponível, para não distorcer o MTTR. Um salto direto Open/In Progress -> Closed com
+    data de resolução registra o Resolved antes, senão a correção sumiria do MTTR.
+    """
+    unresolved = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
+    if payload.status == IssueStatus.CLOSED and old_status in unresolved and payload.resolved_at:
+        return [
+            (old_status, IssueStatus.RESOLVED, payload.resolved_at),
+            (IssueStatus.RESOLVED, IssueStatus.CLOSED, payload.closed_at or payload.resolved_at),
+        ]
+    transitioned_at = now
+    if payload.status == IssueStatus.RESOLVED and payload.resolved_at:
+        transitioned_at = payload.resolved_at
+    elif payload.status == IssueStatus.CLOSED and payload.closed_at:
+        transitioned_at = payload.closed_at
+    return [(old_status, payload.status, transitioned_at)]
 
 
 def _initial_lifecycle(

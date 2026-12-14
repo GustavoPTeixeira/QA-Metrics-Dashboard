@@ -74,3 +74,66 @@ export interface BoardTicket {
   labels: string[];
   created_at: string;
 }
+export type CanonicalStatus = "Open" | "In Progress" | "Resolved" | "Closed";
+
+// Campo do formulário de configuração, no formato JSON Schema que o backend gera
+export interface ConnectorConfigField {
+  title?: string;
+  type?: string;
+  format?: "password" | "email";
+  placeholder?: string;
+  anyOf?: { type?: string }[];
+}
+
+export interface ConnectorInfo {
+  provider: string;
+  label: string;
+  supports_webhooks: boolean;
+  config_schema: {
+    properties: Record<string, ConnectorConfigField>;
+    required?: string[];
+  };
+  default_mapping: {
+    status_map: Record<string, CanonicalStatus>;
+    default_status: CanonicalStatus;
+  };
+}
+
+export interface ConnectorPreviewStatus {
+  raw: string;
+  mapped: CanonicalStatus | "Mixed";
+  // "status": mapeado; "label": movido por label; "default": não mapeado
+  mapped_by: "status" | "label" | "default";
+  count: number;
+}
+
+export interface ConnectorPreview {
+  provider: string;
+  fetched: number;
+  statuses: ConnectorPreviewStatus[];
+  unmapped_statuses: string[];
+  types: Record<string, number>;
+  severities: Record<string, number>;
+  found_in: Record<string, number>;
+  modules: Record<string, number>;
+  warnings: string[];
+  statuses_available: CanonicalStatus[];
+  sample: {
+    external_key: string;
+    title: string;
+    raw_status: string | null;
+    status: CanonicalStatus;
+    severity: string;
+    issue_type: string;
+    found_in: string;
+    module_name: string;
+    source_url: string | null;
+  }[];
+}
+
+export interface ConnectorSyncResult {
+  provider: string;
+  synced_total: number;
+  created: number;
+  updated: number;
+}

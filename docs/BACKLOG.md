@@ -93,7 +93,7 @@ Decides how carefully stored credentials must be protected (encryption at rest, 
 
 ### M1 — Foundation: any tool in
 
-Branch: `m1-connector-foundation`. ✅ = done in slice 1 (60 backend tests passing).
+Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 (connectors + mapping + Trello) complete — 77 backend tests passing.
 
 | Item | Notes |
 |------|-------|
@@ -101,10 +101,12 @@ Branch: `m1-connector-foundation`. ✅ = done in slice 1 (60 backend tests passi
 | ✅ Defect metrics count bugs only (D8) | MTTR, reopen, escape, open age, S1 count, risk, heatmap. Board still shows every ticket. |
 | ✅ Parsers fill the new fields; board links each key to the source ticket | Jira `/browse/KEY`, GitHub `html_url`, ADO `_workitems/edit/ID`. |
 | Canonical status *category* + keep raw status | ✅ raw status stored. Showing it in views is M3. |
-| Connector interface (`fetch`, `fetch_history`, `normalize`) | One shape for every tool. |
-| Team-configurable mapping per connection | Which field/label = severity; which statuses/lists = Open / In Progress / Resolved / Closed; what = module. |
-| Port Jira, GitHub, Azure DevOps to the interface | Fixes the Jira "Closed" and label bugs along the way. |
-| **Trello connector** | Proof of the abstraction (D6). |
+| ✅ Connector interface | Each tool only translates its API into a raw ticket (`fetch`, `parse_webhook`); all interpretation lives in the mapping. New tools appear in the API and UI automatically via `GET /api/connectors`. `fetch_history` deferred to M2 (history import). |
+| ✅ Team-configurable mapping | Status (by name, tool category or label), severity / found-in / module (from labels or any field, e.g. a Jira custom field), ticket type. Override sent per request. **Preview** endpoint + UI shows how tickets map and flags unmapped statuses; status mapping editable inline. |
+| ✅ Port Jira, GitHub, Azure DevOps to the interface | Jira "Closed" now maps to Closed; Open→Closed jumps record the resolution first so MTTR keeps them. GitHub "closed as not planned" → Closed, out of MTTR. ADO project name escaped in WIQL. |
+| ✅ **Trello connector** | Lists → statuses (archived = Closed). Resolution date rebuilt from list-move history (first entry into a done-like list); archived-without-done stays out of MTTR. Credentials sent in a header, never in URLs. |
+| Mapping editor for severity, type and module | Status is editable in the preview today; the rest is API-only until saved connections exist (M2). |
+| Webhooks use the default mapping | Team mappings need a saved connection to attach to (M2). |
 
 ### M2 — Reliable sync
 | Item | Notes |
@@ -166,13 +168,13 @@ Branch: `m1-connector-foundation`. ✅ = done in slice 1 (60 backend tests passi
 | Heatmap groups by module *name* (not unique) | Data bug |
 | Density falls back to raw defect count when module has no tests | Metric semantics |
 | Slack header text can exceed 150-char limit (long scenario titles) | Integration bug |
-| ADO WIQL builds the query with unescaped `project` | Robustness |
 | Move data fetching to SWR / TanStack Query (also fixes existing `set-state-in-effect` lint error) | Frontend |
 
 ### Platform
 
 | Item |
 |------|
+| **Upgrade Next.js** — `next build` reports a known security vulnerability in 16.4.3 |
 | **Run Alembic migrations on startup** — today the schema is created by `create_all` in the seed CLI, so migrations never run and an existing `qa_metrics.db` misses new columns |
 | **Docker reseeds on every container start** (`CMD` runs the seed CLI) — on a persisted DB this duplicates or fails on unique keys |
 | CI on PRs: pytest, `tsc --noEmit`, eslint |
