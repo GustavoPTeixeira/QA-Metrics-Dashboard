@@ -6,6 +6,7 @@ from app.api.metrics import router as metrics_router
 from app.api.ingest import router as ingest_router
 from app.api.webhooks import router as webhooks_router
 from app.api.connectors import router as connectors_router
+from app.api.connections import router as connections_router
 
 app = FastAPI(
     title="QA Metrics Dashboard API",
@@ -34,6 +35,7 @@ app.include_router(metrics_router, prefix="/api")
 app.include_router(ingest_router, prefix="/api")
 app.include_router(webhooks_router, prefix="/api")
 app.include_router(connectors_router, prefix="/api")
+app.include_router(connections_router, prefix="/api")
 
 
 @app.get("/health")

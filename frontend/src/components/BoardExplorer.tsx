@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CloudDownload, Kanban } from "lucide-react";
+import { Cable, Kanban } from "lucide-react";
 import { BoardTicket } from "@/types/api";
-import { ConnectorPanel } from "./ConnectorPanel";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 
 interface BoardExplorerProps {
   tickets: BoardTicket[];
@@ -33,7 +33,7 @@ const STATUS_BADGE: Record<string, string> = {
 };
 
 export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
-  const [showSyncModal, setShowSyncModal] = useState(false);
+  const [showConnections, setShowConnections] = useState(false);
 
   return (
     <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-6 shadow-sm space-y-5">
@@ -53,16 +53,16 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
         </div>
 
         <button
-          onClick={() => setShowSyncModal(!showSyncModal)}
-          aria-expanded={showSyncModal}
+          onClick={() => setShowConnections(!showConnections)}
+          aria-expanded={showConnections}
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors self-start sm:self-auto"
         >
-          <CloudDownload className="w-4 h-4" />
-          {showSyncModal ? "Hide connector" : "Connect a tool"}
+          <Cable className="w-4 h-4" />
+          {showConnections ? "Hide connections" : "Connections"}
         </button>
       </div>
 
-      {showSyncModal && <ConnectorPanel onSyncComplete={onSyncComplete} />}
+      {showConnections && <ConnectionsPanel onSyncComplete={onSyncComplete} />}
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm text-left border-collapse">

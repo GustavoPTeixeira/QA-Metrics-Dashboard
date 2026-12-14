@@ -1,12 +1,13 @@
 import {
   BoardTicket,
-  CanonicalStatus,
+  ConnectionMapping,
+  ConnectionSyncResult,
   ConnectorInfo,
   ConnectorPreview,
-  ConnectorSyncResult,
   DashboardKPIsResponse,
   HeatmapResponse,
   QuarantineCandidate,
+  SavedConnection,
 } from "@/types/api";
 
 export const API_BASE_URL =
@@ -75,37 +76,21 @@ export async function fetchBoardTickets(
   return res.json();
 }
 
-// TODO(M2): a chave de ingestão sai do bundle quando o sync passar por uma rota do servidor
-const INGEST_API_KEY = "qa-secret-token";
+// Rotas protegidas passam pelo proxy do servidor (src/app/api/backend), que adiciona a chave
+const PROTECTED_API = "/api/backend";
 
-export async function fetchConnectors(): Promise<ConnectorInfo[]> {
-  const res = await fetch(`${API_BASE_URL}/api/connectors`, { cache: "no-store" });
-  if (!res.ok) {
-    throw new Error(`Failed to load connectors: ${res.status}`);
-  }
-  return res.json();
-}
-
-interface ConnectorRequest {
-  config: Record<string, string | null>;
-  mapping?: { status_map: Record<string, CanonicalStatus> };
-}
-
-async function postConnector<T>(
-  provider: string,
-  action: "preview" | "sync",
-  body: ConnectorRequest
-): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}/api/connectors/${provider}/${action}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-API-Key": INGEST_API_KEY },
-    body: JSON.stringify(body),
+async function backendRequest<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(`${PROTECTED_API}/${path}`, {
+    method: init?.method ?? "GET",
+    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
   });
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
     throw new Error(describeError(errData.detail) || `Request failed with status ${res.status}`);
   }
-  return res.json();
+  return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
 // O backend devolve texto ou {config: [{field, message}]} para erros de formulário
@@ -118,10 +103,50 @@ function describeError(detail: unknown): string | null {
   return null;
 }
 
-export function previewConnector(provider: string, body: ConnectorRequest) {
-  return postConnector<ConnectorPreview>(provider, "preview", body);
+export function fetchConnectors(): Promise<ConnectorInfo[]> {
+  return backendRequest<ConnectorInfo[]>("connectors");
 }
 
-export function syncConnector(provider: string, body: ConnectorRequest) {
-  return postConnector<ConnectorSyncResult>(provider, "sync", body);
+export interface ConnectorRequest {
+  config: Record<string, string | null>;
+  mapping?: ConnectionMapping;
+}
+
+export function previewConnector(provider: string, body: ConnectorRequest) {
+  return backendRequest<ConnectorPreview>(`connectors/${provider}/preview`, { method: "POST", body });
+}
+
+// ------------------------------------------------------------ conexões salvas
+
+export function fetchConnections(): Promise<SavedConnection[]> {
+  return backendRequest<SavedConnection[]>("connections");
+}
+
+export function createConnection(body: {
+  name: string;
+  provider: string;
+  config: Record<string, string | null>;
+  mapping?: ConnectionMapping;
+}) {
+  return backendRequest<SavedConnection>("connections", { method: "POST", body });
+}
+
+// Credencial vazia mantém a salva
+export function updateConnection(
+  id: string,
+  body: { name?: string; config?: Record<string, string | null>; mapping?: ConnectionMapping }
+) {
+  return backendRequest<SavedConnection>(`connections/${id}`, { method: "PATCH", body });
+}
+
+export function deleteConnection(id: string) {
+  return backendRequest<void>(`connections/${id}`, { method: "DELETE" });
+}
+
+export function previewConnection(id: string, body: Partial<ConnectorRequest>) {
+  return backendRequest<ConnectorPreview>(`connections/${id}/preview`, { method: "POST", body });
+}
+
+export function syncConnection(id: string) {
+  return backendRequest<ConnectionSyncResult>(`connections/${id}/sync`, { method: "POST", body: {} });
 }

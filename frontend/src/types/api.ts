@@ -137,3 +137,37 @@ export interface ConnectorSyncResult {
   created: number;
   updated: number;
 }
+
+// Override do time sobre o mapping padrão da ferramenta
+export interface ConnectionMapping {
+  status_map?: Record<string, CanonicalStatus>;
+  [field: string]: unknown;
+}
+
+export interface SavedConnection {
+  id: string;
+  name: string;
+  provider: string;
+  provider_label: string;
+  // Sem as credenciais: elas nunca voltam do servidor
+  config: Record<string, string | null>;
+  saved_secrets: string[];
+  // false quando a chave de criptografia mudou e as credenciais precisam ser digitadas de novo
+  credentials_ok: boolean;
+  mapping: ConnectionMapping;
+  created_at: string;
+  updated_at: string;
+  ticket_count: number;
+  last_sync: {
+    at: string;
+    status: "ok" | "error";
+    message: string | null;
+    total: number | null;
+    created: number | null;
+    updated: number | null;
+  } | null;
+}
+
+export interface ConnectionSyncResult extends ConnectorSyncResult {
+  connection: SavedConnection;
+}

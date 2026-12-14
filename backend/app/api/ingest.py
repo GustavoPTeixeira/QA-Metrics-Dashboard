@@ -148,10 +148,20 @@ def ingest_test_run(
 @router.post("/issue", status_code=status.HTTP_201_CREATED)
 def ingest_issue(
     payload: IssueIngestPayload,
-    response: Response = Response(),
+    response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
+    result = upsert_issue(db, payload)
+    if result["status"] == "updated":
+        response.status_code = status.HTTP_200_OK
+    return result
+
+
+def upsert_issue(
+    db: Session, payload: IssueIngestPayload, connection_id: str | None = None
+) -> dict[str, Any]:
+    """Cria ou atualiza o ticket e registra as transições de status. Usado pela API e pelos syncs."""
     module = (
         db.query(Module).filter(Module.name == payload.module_name).first()
     )
@@ -177,6 +187,8 @@ def ingest_issue(
         issue.linked_commit_sha = payload.linked_commit_sha
         issue.module_id = module.id
         _apply_source_context(issue, payload)
+        if connection_id:
+            issue.connection_id = connection_id
 
         if payload.status == IssueStatus.RESOLVED and not issue.resolved_at:
             issue.resolved_at = payload.resolved_at or now
@@ -199,7 +211,6 @@ def ingest_issue(
                 )
 
         db.commit()
-        response.status_code = status.HTTP_200_OK
         return {"status": "updated", "issue_id": issue.id, "status_changed": status_changed}
 
     issue = Issue(
@@ -214,6 +225,7 @@ def ingest_issue(
         created_at=payload.created_at or now,
         resolved_at=payload.resolved_at,
         closed_at=payload.closed_at,
+        connection_id=connection_id,
     )
     _apply_source_context(issue, payload)
     db.add(issue)

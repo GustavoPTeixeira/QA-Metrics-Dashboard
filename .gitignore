@@ -23,3 +23,6 @@ build/
 # Variáveis de ambiente sensíveis
 .env
 .env.local
+
+# Chave que cifra as credenciais das conexões salvas (gerada no primeiro uso)
+.connection_secret.key

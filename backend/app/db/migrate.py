@@ -1,0 +1,58 @@
+"""
+Aplica as migrations do Alembic no banco configurado.
+
+Uso: python -m app.db.migrate   (o Docker e o seed CLI chamam antes de subir a API)
+
+Bancos criados pelo antigo create_all não têm a tabela alembic_version: aqui eles
+são marcados na revisão equivalente ao schema que já têm, e então atualizados.
+"""
+import logging
+import os
+from pathlib import Path
+
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect
+
+logger = logging.getLogger(__name__)
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+# Revisões que um banco criado por create_all pode ter, da mais nova para a mais antiga
+_LEGACY_FINGERPRINTS = [
+    ("b7e4d2a9c1f0", lambda tables, issue_cols: "connections" in tables),
+    ("a1f3c9e2b7d4", lambda tables, issue_cols: "provider" in issue_cols),
+    ("56e557bd7a6d", lambda tables, issue_cols: True),
+]
+
+
+def _alembic_config(database_url: str) -> Config:
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", database_url)
+    # Não reconfigura o logging da aplicação (fileConfig desligaria os loggers do uvicorn)
+    cfg.attributes["configure_logger"] = False
+    return cfg
+
+
+def upgrade_database(database_url: str) -> None:
+    cfg = _alembic_config(database_url)
+    engine = create_engine(database_url)
+    try:
+        inspector = inspect(engine)
+        tables = set(inspector.get_table_names())
+        if "issues" in tables and "alembic_version" not in tables:
+            issue_cols = {c["name"] for c in inspector.get_columns("issues")}
+            revision = next(rev for rev, matches in _LEGACY_FINGERPRINTS if matches(tables, issue_cols))
+            logger.warning("Database has no migration history; marking it at %s before upgrading.", revision)
+            command.stamp(cfg, revision)
+    finally:
+        engine.dispose()
+    command.upgrade(cfg, "head")
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    url = os.getenv("DATABASE_URL", "sqlite:///qa_metrics.db")
+    upgrade_database(url)
+    print(f"Database is up to date: {url}")

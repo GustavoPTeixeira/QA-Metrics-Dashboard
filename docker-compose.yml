@@ -4,14 +4,29 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=sqlite:///qa_metrics.db
-      - INGEST_API_KEY=qa-secret-token
+      # Banco e chave das credenciais no volume: sobrevivem a rebuilds do container
+      - DATABASE_URL=sqlite:////data/qa_metrics.db
+      - CONNECTION_SECRET_KEY_FILE=/data/connection_secret.key
+      # Troque antes de expor fora da sua máquina (o frontend usa a mesma chave)
+      - INGEST_API_KEY=${INGEST_API_KEY:-qa-secret-token}
+      - CORS_ORIGINS=http://localhost:3000
+      # 1 = dados de demonstração quando o banco está vazio; 0 = começa vazio
+      - SEED_DEMO_DATA=${SEED_DEMO_DATA:-1}
+    volumes:
+      - qa_data:/data
 
   frontend:
     build: ./frontend
     ports:
       - "3000:3000"
     environment:
+      # Navegador -> API (métricas públicas)
       - NEXT_PUBLIC_API_URL=http://localhost:8000
+      # Servidor do Next -> API (conexões, com a chave que nunca vai para o navegador)
+      - BACKEND_URL=http://backend:8000
+      - INGEST_API_KEY=${INGEST_API_KEY:-qa-secret-token}
     depends_on:
       - backend
+
+volumes:
+  qa_data:

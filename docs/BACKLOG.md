@@ -105,18 +105,24 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 | ✅ Team-configurable mapping | Status (by name, tool category or label), severity / found-in / module (from labels or any field, e.g. a Jira custom field), ticket type. Override sent per request. **Preview** endpoint + UI shows how tickets map and flags unmapped statuses; status mapping editable inline. |
 | ✅ Port Jira, GitHub, Azure DevOps to the interface | Jira "Closed" now maps to Closed; Open→Closed jumps record the resolution first so MTTR keeps them. GitHub "closed as not planned" → Closed, out of MTTR. ADO project name escaped in WIQL. |
 | ✅ **Trello connector** | Lists → statuses (archived = Closed). Resolution date rebuilt from list-move history (first entry into a done-like list); archived-without-done stays out of MTTR. Credentials sent in a header, never in URLs. |
-| Mapping editor for severity, type and module | Status is editable in the preview today; the rest is API-only until saved connections exist (M2). |
-| Webhooks use the default mapping | Team mappings need a saved connection to attach to (M2). |
+| Mapping editor for severity, type and module | Status is editable in the preview and saved with the connection (M2 slice 1); the rest is still API-only. |
+| Webhooks use the default mapping | Saved connections exist now; webhooks still need a way to say which connection they belong to (M2). |
 
 ### M2 — Reliable sync
+
+Branch: `m2-reliable-sync`. Slice 1 (saved connections) complete — 88 backend tests passing.
+
 | Item | Notes |
 |------|-------|
-| Saved connections, secrets stored server-side | Also removes the ingest API key from the frontend bundle. |
-| Pagination (no more 50-ticket cap) | |
-| Scheduled incremental sync (`updated since`) | Plus webhooks where the tool supports them. |
+| ✅ Saved connections, secrets stored server-side | `/api/connections` (CRUD, preview, sync). Credentials encrypted with Fernet (D9); key from `CONNECTION_SECRET_KEY` or a generated key file kept next to the DB. Credentials never come back from the API; blank fields keep the saved value. If the key changes, the connection asks for credentials again instead of failing silently. Each ticket records the connection that imported it; removing a connection keeps its tickets. |
+| ✅ Ingest key out of the browser bundle | The UI calls a Next.js server route (`/api/backend/...`) that adds the key server-side. Only `connectors`/`connections` are forwarded; cross-site requests are refused. |
+| ✅ Sync status UI | Connections list: last sync time, result or error, ticket count; Sync now / Edit / Remove. Status mapping chosen in the preview is saved with the connection. |
+| ✅ Migrations run on startup | `python -m app.db.migrate`; old `create_all` databases are stamped at the matching revision, then upgraded. |
+| Pagination (no more 500-ticket cap) | |
+| Scheduled incremental sync (`updated since`) | Plus webhooks where the tool supports them, attached to a saved connection so they use its mapping. |
 | Import change history | Jira changelog, GitHub issue events, ADO revisions, Trello actions → correct MTTR / reopen from day one. |
-| Host allowlist for sync endpoints | SSRF. |
-| Sync status UI | Last sync, errors, ticket counts per connection. |
+| Host allowlist for sync endpoints | SSRF: Jira / ADO base URLs are user-supplied. |
+| Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
 
 ### M3 — QA workspace (the new home screen)
 | View | Question it answers |
@@ -175,11 +181,11 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 | Item |
 |------|
 | **Upgrade Next.js** — `next build` reports a known security vulnerability in 16.4.3 |
-| **Run Alembic migrations on startup** — today the schema is created by `create_all` in the seed CLI, so migrations never run and an existing `qa_metrics.db` misses new columns |
-| **Docker reseeds on every container start** (`CMD` runs the seed CLI) — on a persisted DB this duplicates or fails on unique keys |
+| ✅ Run Alembic migrations on startup (M2 slice 1) |
+| ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
+| Frontend Docker image runs `next dev`; switch to `next build` + `next start` |
 | CI on PRs: pytest, `tsc --noEmit`, eslint |
-| Postgres in docker-compose; run Alembic migrations on startup |
-| README: document `CORS_ORIGINS` and the seed date behavior |
+| Postgres in docker-compose |
 | Fix LF/CRLF churn with a `.gitattributes` |
 
 ---

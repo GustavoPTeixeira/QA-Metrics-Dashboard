@@ -3,7 +3,13 @@ from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.connectors import ConnectorRequest, fetch_raw_tickets, get_connector, process_ticket, sync_tickets
+from app.api.connectors import (
+    ConnectorRequest,
+    fetch_raw_tickets,
+    process_ticket,
+    resolve_connector,
+    sync_tickets,
+)
 from app.api.deps import get_db
 from app.api.ingest import verify_api_key
 from app.integrations.alerts import dispatch_slack_alert, evaluate_governance_alerts
@@ -42,63 +48,63 @@ class AzureDevOpsSyncRequest(BaseModel):
 def handle_github_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return process_ticket(parse_github_issue_webhook(payload), db, api_key)
+    return process_ticket(parse_github_issue_webhook(payload), db)
 
 
 @router.post("/jira", status_code=status.HTTP_200_OK)
 def handle_jira_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return process_ticket(parse_jira_issue_webhook(payload), db, api_key)
+    return process_ticket(parse_jira_issue_webhook(payload), db)
 
 
 @router.post("/azure-devops", status_code=status.HTTP_200_OK)
 def handle_azure_devops_webhook(
     payload: dict[str, Any],
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return process_ticket(parse_azure_devops_webhook(payload), db, api_key)
+    return process_ticket(parse_azure_devops_webhook(payload), db)
 
 
-def _legacy_sync(provider: str, req: BaseModel, db: Session, api_key: str) -> dict[str, Any]:
+def _legacy_sync(provider: str, req: BaseModel, db: Session) -> dict[str, Any]:
     """Rotas antigas por ferramenta: delegam para o sync genérico com o mapping padrão."""
     data = req.model_dump()
     max_results = data.pop("max_results")
-    connector = get_connector(provider)
+    connector = resolve_connector(provider)
     raw_tickets, mapping = fetch_raw_tickets(connector, ConnectorRequest(config=data, max_results=max_results))
-    return sync_tickets(connector, raw_tickets, mapping, db, api_key)
+    return sync_tickets(connector, raw_tickets, mapping, db)
 
 
 @router.post("/sync/jira", status_code=status.HTTP_200_OK, deprecated=True)
 def sync_jira_board(
     req: JiraSyncRequest,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return {**_legacy_sync("jira", req, db, api_key), "project_key": req.project_key}
+    return {**_legacy_sync("jira", req, db), "project_key": req.project_key}
 
 
 @router.post("/sync/github", status_code=status.HTTP_200_OK, deprecated=True)
 def sync_github_board(
     req: GitHubSyncRequest,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return {**_legacy_sync("github", req, db, api_key), "repo": req.repo_full_name}
+    return {**_legacy_sync("github", req, db), "repo": req.repo_full_name}
 
 
 @router.post("/sync/azure-devops", status_code=status.HTTP_200_OK, deprecated=True)
 def sync_azure_devops_board(
     req: AzureDevOpsSyncRequest,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    return {**_legacy_sync("azure-devops", req, db, api_key), "project": req.project}
+    return {**_legacy_sync("azure-devops", req, db), "project": req.project}
 
 
 @router.post("/alerts/evaluate", status_code=status.HTTP_200_OK)

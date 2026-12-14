@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.api.ingest import ingest_issue, verify_api_key
+from app.api.ingest import upsert_issue, verify_api_key
 from app.domain.enums import IssueStatus, IssueType
 from app.domain.schemas import IssueIngestPayload
 from app.integrations.alerts import dispatch_slack_alert, evaluate_issue_instant_alert
@@ -33,9 +33,11 @@ class ConnectorRequest(BaseModel):
     max_results: int = Field(50, ge=1, le=500)
 
 
-def process_ticket(normalized: IssueIngestPayload, db: Session, api_key: str) -> dict[str, Any]:
+def process_ticket(
+    normalized: IssueIngestPayload, db: Session, connection_id: str | None = None
+) -> dict[str, Any]:
     """Grava o ticket e dispara o alerta de P1 quando ele nasce ou muda de status."""
-    result = ingest_issue(payload=normalized, db=db, _=api_key)
+    result = upsert_issue(db, normalized, connection_id=connection_id)
     # Edições e re-syncs do mesmo ticket não devem repetir o page de P1
     alert = evaluate_issue_instant_alert(normalized) if result.get("status_changed") else None
     alert_dispatched = dispatch_slack_alert(alert) if alert else False
@@ -48,37 +50,68 @@ def process_ticket(normalized: IssueIngestPayload, db: Session, api_key: str) ->
     }
 
 
-def _resolve(provider: str) -> Connector:
+def resolve_connector(provider: str) -> Connector:
     try:
         return get_connector(provider)
     except KeyError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"Unknown connector: {provider}") from None
 
 
-def fetch_raw_tickets(connector: Connector, req: ConnectorRequest) -> tuple[list[RawTicket], ConnectorMapping]:
+def secret_fields(connector: Connector) -> set[str]:
+    """Campos de credencial (format=password): nunca voltam pela API."""
+    properties = connector.config_model.model_json_schema().get("properties", {})
+    return {name for name, field in properties.items() if field.get("format") == "password"}
+
+
+def load_config(connector: Connector, data: dict[str, Any]) -> BaseModel:
     try:
-        config = connector.config_model.model_validate(req.config)
+        return connector.config_model.model_validate(data)
     except ValidationError as exc:
         # Só local + mensagem: o "input" do erro poderia ecoar tokens
         errors = [{"field": ".".join(str(p) for p in e["loc"]), "message": e["msg"]} for e in exc.errors()]
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"config": errors}) from None
+
+
+def build_mapping(connector: Connector, *overrides: dict[str, Any] | None) -> ConnectorMapping:
+    """Mapping padrão do conector + overrides em ordem (ex.: o salvo do time, depois um teste no preview)."""
     try:
-        mapping = connector.default_mapping().merged(req.mapping)
+        mapping = connector.default_mapping()
+        for override in overrides:
+            mapping = mapping.merged(override)
+        return mapping
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Invalid mapping: {exc}") from None
+
+
+def fetch_tickets(
+    connector: Connector, config: BaseModel, mapping: ConnectorMapping, max_results: int
+) -> list[RawTicket]:
+    """Busca na ferramenta; qualquer falha vira ConnectorError com mensagem segura para exibir."""
     try:
-        raw = connector.fetch(config, mapping, req.max_results)
-    except (ConnectorError, httpx.HTTPError) as exc:
+        return connector.fetch(config, mapping, max_results)
+    except httpx.HTTPError as exc:
+        raise ConnectorError(f"Could not reach {connector.label}: {exc}") from exc
+
+
+def fetch_raw_tickets(connector: Connector, req: ConnectorRequest) -> tuple[list[RawTicket], ConnectorMapping]:
+    config = load_config(connector, req.config)
+    mapping = build_mapping(connector, req.mapping)
+    try:
+        return fetch_tickets(connector, config, mapping, req.max_results), mapping
+    except ConnectorError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connector.label} sync failed: {exc}") from exc
-    return raw, mapping
 
 
 def sync_tickets(
-    connector: Connector, raw_tickets: list[RawTicket], mapping: ConnectorMapping, db: Session, api_key: str
+    connector: Connector,
+    raw_tickets: list[RawTicket],
+    mapping: ConnectorMapping,
+    db: Session,
+    connection_id: str | None = None,
 ) -> dict[str, Any]:
     created = updated = 0
     for raw in raw_tickets:
-        res = process_ticket(normalize(raw, mapping), db, api_key)
+        res = process_ticket(normalize(raw, mapping), db, connection_id)
         if res["status"] == "created":
             created += 1
         else:
@@ -91,31 +124,8 @@ def sync_tickets(
     }
 
 
-@router.get("")
-def list_connectors() -> list[dict[str, Any]]:
-    """Ferramentas suportadas, com o formulário de configuração (JSON Schema) e o mapping padrão."""
-    return [
-        {
-            "provider": c.provider.value,
-            "label": c.label,
-            "supports_webhooks": c.supports_webhooks,
-            "config_schema": c.config_model.model_json_schema(),
-            "default_mapping": c.default_mapping().model_dump(mode="json"),
-        }
-        for c in CONNECTORS.values()
-    ]
-
-
-@router.post("/{provider}/preview")
-def preview_connector(
-    provider: str,
-    req: ConnectorRequest,
-    _: str = Depends(verify_api_key),
-) -> dict[str, Any]:
-    """Busca os tickets e mostra como seriam mapeados, sem gravar nada."""
-    connector = _resolve(provider)
-    raw_tickets, mapping = fetch_raw_tickets(connector, req)
-
+def build_preview(connector: Connector, raw_tickets: list[RawTicket], mapping: ConnectorMapping) -> dict[str, Any]:
+    """Como os tickets seriam mapeados, com alertas para o que precisa de atenção do time."""
     status_rows: dict[str, dict[str, Any]] = {}
     normalized = []
     for raw in raw_tickets:
@@ -179,13 +189,40 @@ def preview_connector(
     }
 
 
+@router.post("/{provider}/preview")
+def preview_connector(
+    provider: str,
+    req: ConnectorRequest,
+    _: str = Depends(verify_api_key),
+) -> dict[str, Any]:
+    """Busca os tickets e mostra como seriam mapeados, sem gravar nada."""
+    connector = resolve_connector(provider)
+    raw_tickets, mapping = fetch_raw_tickets(connector, req)
+    return build_preview(connector, raw_tickets, mapping)
+
+
+@router.get("")
+def list_connectors() -> list[dict[str, Any]]:
+    """Ferramentas suportadas, com o formulário de configuração (JSON Schema) e o mapping padrão."""
+    return [
+        {
+            "provider": c.provider.value,
+            "label": c.label,
+            "supports_webhooks": c.supports_webhooks,
+            "config_schema": c.config_model.model_json_schema(),
+            "default_mapping": c.default_mapping().model_dump(mode="json"),
+        }
+        for c in CONNECTORS.values()
+    ]
+
+
 @router.post("/{provider}/sync")
 def sync_connector(
     provider: str,
     req: ConnectorRequest,
     db: Session = Depends(get_db),
-    api_key: str = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
-    connector = _resolve(provider)
+    connector = resolve_connector(provider)
     raw_tickets, mapping = fetch_raw_tickets(connector, req)
-    return sync_tickets(connector, raw_tickets, mapping, db, api_key)
+    return sync_tickets(connector, raw_tickets, mapping, db)

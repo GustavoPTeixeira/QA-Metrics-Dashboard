@@ -1,0 +1,257 @@
+"""
+Conexões salvas (M2): credenciais cifradas no servidor + mapping do time + status do último sync.
+
+Credenciais nunca voltam pela API: a resposta lista quais estão salvas (saved_secrets),
+não os valores. Ao editar, credencial vazia ou ausente mantém a salva.
+"""
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.api.connectors import (
+    build_mapping,
+    build_preview,
+    fetch_tickets,
+    load_config,
+    resolve_connector,
+    secret_fields,
+    sync_tickets,
+)
+from app.api.deps import get_db
+from app.api.ingest import verify_api_key
+from app.db.models import Connection, Issue, utcnow
+from app.integrations.connectors import Connector, ConnectorError
+from app.security import SecretUnreadable, decrypt_json, encrypt_json
+
+router = APIRouter(prefix="/connections", tags=["Connections"], dependencies=[Depends(verify_api_key)])
+
+UNREADABLE_CREDENTIALS = (
+    "Saved credentials can't be read (the encryption key changed). Edit the connection and enter them again."
+)
+
+
+class ConnectionCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    provider: str
+    config: dict[str, Any]
+    # Override do time sobre o mapping padrão (ex.: {"status_map": {"Pronto p/ QA": "Resolved"}})
+    mapping: dict[str, Any] | None = None
+
+
+class ConnectionUpdate(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=200)
+    # Parcial: credencial vazia ou ausente mantém a salva
+    config: dict[str, Any] | None = None
+    # Substitui o override salvo; {} volta ao mapping padrão
+    mapping: dict[str, Any] | None = None
+
+
+class ConnectionPreviewRequest(BaseModel):
+    # Mudanças ainda não salvas, para testar antes de gravar
+    config: dict[str, Any] | None = None
+    mapping: dict[str, Any] | None = None
+    max_results: int = Field(50, ge=1, le=500)
+
+
+class ConnectionSyncRequest(BaseModel):
+    max_results: int = Field(200, ge=1, le=500)
+
+
+def _get(db: Session, connection_id: str) -> Connection:
+    conn = db.get(Connection, connection_id)
+    if conn is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Connection not found")
+    return conn
+
+
+def _saved_config(conn: Connection) -> dict[str, Any] | None:
+    try:
+        return decrypt_json(conn.config_encrypted)
+    except SecretUnreadable:
+        return None
+
+
+def _merge_config(connector: Connector, saved: dict[str, Any], incoming: dict[str, Any] | None) -> dict[str, Any]:
+    secrets = secret_fields(connector)
+    merged = dict(saved)
+    for key, value in (incoming or {}).items():
+        if key in secrets and value in (None, ""):
+            continue
+        merged[key] = value
+    return merged
+
+
+def _validated_config(connector: Connector, data: dict[str, Any]) -> dict[str, Any]:
+    return load_config(connector, data).model_dump(mode="json")
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    # SQLite devolve datetimes sem fuso; tudo é gravado em UTC, e o navegador precisa saber disso
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
+def serialize(conn: Connection, ticket_count: int) -> dict[str, Any]:
+    connector = resolve_connector(conn.provider)
+    secrets = secret_fields(connector)
+    config = _saved_config(conn)
+    last_sync = None
+    if conn.last_sync_at:
+        last_sync = {
+            "at": _iso(conn.last_sync_at),
+            "status": conn.last_sync_status,
+            "message": conn.last_sync_message,
+            "total": conn.last_sync_total,
+            "created": conn.last_sync_created,
+            "updated": conn.last_sync_updated,
+        }
+    return {
+        "id": conn.id,
+        "name": conn.name,
+        "provider": conn.provider,
+        "provider_label": connector.label,
+        "config": {k: v for k, v in (config or {}).items() if k not in secrets},
+        "saved_secrets": sorted(k for k in secrets if (config or {}).get(k)),
+        "credentials_ok": config is not None,
+        "mapping": conn.mapping or {},
+        "created_at": _iso(conn.created_at),
+        "updated_at": _iso(conn.updated_at),
+        "ticket_count": ticket_count,
+        "last_sync": last_sync,
+    }
+
+
+def _ticket_count(db: Session, connection_id: str) -> int:
+    return db.query(func.count(Issue.id)).filter(Issue.connection_id == connection_id).scalar() or 0
+
+
+def _record_sync(conn: Connection, status_: str, message: str, result: dict[str, Any] | None = None) -> None:
+    conn.last_sync_at = utcnow()
+    conn.last_sync_status = status_
+    conn.last_sync_message = message[:500]
+    conn.last_sync_total = result["synced_total"] if result else None
+    conn.last_sync_created = result["created"] if result else None
+    conn.last_sync_updated = result["updated"] if result else None
+
+
+@router.get("")
+def list_connections(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    counts = dict(
+        db.query(Issue.connection_id, func.count(Issue.id))
+        .filter(Issue.connection_id.isnot(None))
+        .group_by(Issue.connection_id)
+        .all()
+    )
+    connections = db.query(Connection).order_by(Connection.created_at.asc()).all()
+    return [serialize(c, counts.get(c.id, 0)) for c in connections]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_connection(req: ConnectionCreate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    try:
+        connector = resolve_connector(req.provider)
+    except HTTPException:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Unknown connector: {req.provider}") from None
+    config = _validated_config(connector, req.config)
+    build_mapping(connector, req.mapping)  # valida antes de gravar
+    conn = Connection(
+        name=req.name.strip(),
+        provider=connector.provider.value,
+        config_encrypted=encrypt_json(config),
+        mapping=req.mapping or None,
+    )
+    db.add(conn)
+    db.commit()
+    return serialize(conn, 0)
+
+
+@router.get("/{connection_id}")
+def get_connection(connection_id: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    conn = _get(db, connection_id)
+    return serialize(conn, _ticket_count(db, conn.id))
+
+
+@router.patch("/{connection_id}")
+def update_connection(connection_id: str, req: ConnectionUpdate, db: Session = Depends(get_db)) -> dict[str, Any]:
+    conn = _get(db, connection_id)
+    connector = resolve_connector(conn.provider)
+    if req.name is not None:
+        conn.name = req.name.strip()
+    if req.config is not None:
+        saved = _saved_config(conn)
+        if saved is None:
+            # Sem a chave antiga só dá para regravar se todas as credenciais vierem de novo
+            saved = {}
+        conn.config_encrypted = encrypt_json(_validated_config(connector, _merge_config(connector, saved, req.config)))
+    if req.mapping is not None:
+        build_mapping(connector, req.mapping)
+        conn.mapping = req.mapping or None
+    db.commit()
+    return serialize(conn, _ticket_count(db, conn.id))
+
+
+@router.delete("/{connection_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_connection(connection_id: str, db: Session = Depends(get_db)) -> Response:
+    """Remove a conexão e as credenciais; os tickets já importados ficam."""
+    conn = _get(db, connection_id)
+    db.query(Issue).filter(Issue.connection_id == conn.id).update({Issue.connection_id: None})
+    db.delete(conn)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def _config_for_use(conn: Connection, connector: Connector, incoming: dict[str, Any] | None = None):
+    saved = _saved_config(conn)
+    if saved is None and not incoming:
+        raise HTTPException(status.HTTP_409_CONFLICT, UNREADABLE_CREDENTIALS)
+    return load_config(connector, _merge_config(connector, saved or {}, incoming))
+
+
+@router.post("/{connection_id}/preview")
+def preview_connection(
+    connection_id: str, req: ConnectionPreviewRequest, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """Preview com as credenciais salvas (e mudanças ainda não salvas, se vierem). Não grava nada."""
+    conn = _get(db, connection_id)
+    connector = resolve_connector(conn.provider)
+    config = _config_for_use(conn, connector, req.config)
+    mapping = build_mapping(connector, conn.mapping, req.mapping)
+    try:
+        raw_tickets = fetch_tickets(connector, config, mapping, req.max_results)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connector.label} preview failed: {exc}") from exc
+    return build_preview(connector, raw_tickets, mapping)
+
+
+@router.post("/{connection_id}/sync")
+def sync_connection(
+    connection_id: str, req: ConnectionSyncRequest | None = None, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    conn = _get(db, connection_id)
+    connector = resolve_connector(conn.provider)
+    max_results = (req or ConnectionSyncRequest()).max_results
+    try:
+        config = _config_for_use(conn, connector)
+    except HTTPException as exc:
+        _record_sync(conn, "error", str(exc.detail))
+        db.commit()
+        raise
+    mapping = build_mapping(connector, conn.mapping)
+    try:
+        raw_tickets = fetch_tickets(connector, config, mapping, max_results)
+    except ConnectorError as exc:
+        _record_sync(conn, "error", str(exc))
+        db.commit()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connector.label} sync failed: {exc}") from exc
+
+    result = sync_tickets(connector, raw_tickets, mapping, db, connection_id=conn.id)
+    _record_sync(conn, "ok", f"Synced {result['synced_total']} tickets", result)
+    db.commit()
+    return {**result, "connection": serialize(conn, _ticket_count(db, conn.id))}

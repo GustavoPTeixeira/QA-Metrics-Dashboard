@@ -101,15 +101,19 @@ A API do backend fornece contratos tipados e documentados automaticamente pelo S
 | `GET` | `/api/metrics/kpis` | Métricas executivas com janela configurável (`?window_days=60`) | Pública |
 | `GET` | `/api/metrics/heatmap` | Matriz de densidade de defeitos (Módulo x Severidade) | Pública |
 | `GET` | `/api/metrics/quarantine` | Testes instáveis recomendados para quarentena (Hall of Shame) | Pública |
-| `GET` | `/api/metrics/issues` | Lista unificada de tickets (Jira, GitHub, Azure DevOps) | Pública |
+| `GET` | `/api/metrics/issues` | Lista unificada de tickets (Jira, GitHub, Azure DevOps, Trello) | Pública |
+| `GET` | `/api/connectors` | Ferramentas suportadas, formulário de configuração e mapping padrão | Pública |
+| `POST` | `/api/connectors/{tool}/preview` | Mostra como os tickets seriam mapeados, sem gravar | `X-API-Key` |
+| `GET` `POST` | `/api/connections` | Conexões salvas (credenciais cifradas, nunca devolvidas) | `X-API-Key` |
+| `GET` `PATCH` `DELETE` | `/api/connections/{id}` | Detalhe, edição (credencial vazia mantém a salva) e remoção | `X-API-Key` |
+| `POST` | `/api/connections/{id}/preview` | Preview com as credenciais salvas e mudanças ainda não salvas | `X-API-Key` |
+| `POST` | `/api/connections/{id}/sync` | Importa os tickets e registra o status do sync | `X-API-Key` |
 | `POST` | `/api/ingest/test-run` | Ingestão idempotente de relatórios de testes de CI/CD | `X-API-Key` |
 | `POST` | `/api/ingest/issue` | Ingestão ou atualização de defeitos (contrato canônico) | `X-API-Key` |
 | `POST` | `/api/webhooks/github` | Webhook nativo do GitHub Issues com alerta P1 automático | `X-API-Key` |
 | `POST` | `/api/webhooks/jira` | Webhook nativo do Jira com mapeamento de prioridade/status | `X-API-Key` |
 | `POST` | `/api/webhooks/azure-devops` | Webhook nativo do Azure DevOps Boards (Service Hooks) | `X-API-Key` |
-| `POST` | `/api/webhooks/sync/jira` | Importação e sincronização direta de Boards do Jira Cloud via REST API | `X-API-Key` |
-| `POST` | `/api/webhooks/sync/github` | Importação e sincronização direta de Issues de repositórios GitHub | `X-API-Key` |
-| `POST` | `/api/webhooks/sync/azure-devops` | Importação e sincronização direta de Work Items do Azure DevOps | `X-API-Key` |
+| `POST` | `/api/webhooks/sync/{jira,github,azure-devops}` | *Deprecated:* use `/api/connections` | `X-API-Key` |
 | `POST` | `/api/webhooks/alerts/evaluate` | Avalia violações de SLA e quarentena e dispara alertas Slack | `X-API-Key` |
 
 Documentação interativa disponível localmente em: `http://localhost:8000/docs`
@@ -124,7 +128,7 @@ Documentação interativa disponível localmente em: `http://localhost:8000/docs
 | **Banco de Dados** | SQLite (Dev/Testes), DuckDB / PostgreSQL (Prod/Analytics) | Suporte a queries OLAP rápidas e persistência confiável |
 | **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide | Dashboard analítico executivo |
 | **Integrações** | Jira Cloud REST API, GitHub API, Azure DevOps WIQL, Slack Block Kit | Automação de governança e resposta a incidentes |
-| **Infra & Testes** | Docker Compose, Pytest, TestClient | TDD com Golden Dataset (46 testes) e deploy reproduzível |
+| **Infra & Testes** | Docker Compose, Pytest, TestClient | TDD com Golden Dataset e deploy reproduzível |
 
 ---
 
@@ -137,6 +141,8 @@ docker compose up --build
 - **Dashboard UI:** `http://localhost:3000`
 - **API & Swagger Docs:** `http://localhost:8000/docs`
 
+O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. Dados de demonstração só são carregados num banco vazio (`SEED_DEMO_DATA=0` para começar vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
+
 ---
 
 ### Opção 2: Execução Local para Desenvolvimento
@@ -148,10 +154,11 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 
-# Popular o banco com o Golden Dataset
+# Aplicar as migrations e popular o banco com o Golden Dataset
 python -m app.seeds.cli
+# (sem dados de demonstração: python -m app.db.migrate)
 
-# Rodar a suíte completa de testes (46 testes)
+# Rodar a suíte completa de testes
 pytest -v
 
 # Iniciar o servidor da API na porta 8000
@@ -162,10 +169,25 @@ uvicorn app.main:app --reload --port 8000
 ```powershell
 cd frontend
 npm install
+# Chave usada pelo servidor do Next para falar com a API (nunca vai para o navegador)
+Set-Content .env.local "INGEST_API_KEY=qa-secret-token"
 npm run dev
 ```
 
 Acesse o dashboard em: `http://localhost:3000`
+
+#### Variáveis de ambiente
+
+| Variável | Onde | Padrão | Para quê |
+| :--- | :--- | :--- | :--- |
+| `DATABASE_URL` | backend | `sqlite:///qa_metrics.db` | Banco de dados |
+| `INGEST_API_KEY` | backend **e** frontend (servidor) | `qa-secret-token` no backend; sem padrão no frontend | Protege ingestão, webhooks e conexões. Use o mesmo valor nos dois |
+| `CONNECTION_SECRET_KEY` | backend | — | Chave Fernet que cifra as credenciais salvas. Sem ela, uma chave é gerada em `CONNECTION_SECRET_KEY_FILE` |
+| `CONNECTION_SECRET_KEY_FILE` | backend | `.connection_secret.key` | Onde a chave gerada fica. Faça backup junto com o banco: sem ela, as credenciais precisam ser digitadas de novo |
+| `CORS_ORIGINS` | backend | `http://localhost:3000` | Origens que podem chamar a API pelo navegador (separadas por vírgula) |
+| `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas |
+| `BACKEND_URL` | frontend (servidor) | `NEXT_PUBLIC_API_URL` | URL da API vista pelo servidor do Next (no Docker: `http://backend:8000`) |
+| `SEED_DEMO_DATA` | Docker | `1` | Carrega dados de demonstração quando o banco está vazio |
 
 ---
 

@@ -26,6 +26,27 @@ class Module(Base):
     owner_team: Mapped[str] = mapped_column(String(100))
     parent_module_id: Mapped[str | None] = mapped_column(ForeignKey("modules.id"))
 
+class Connection(Base):
+    """Conexão salva com uma ferramenta (M2): credenciais cifradas + mapping do time."""
+    __tablename__ = "connections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    name: Mapped[str] = mapped_column(String(200))
+    provider: Mapped[str] = mapped_column(String(30))
+    # Config completa (inclui tokens) cifrada com app.security; nunca volta para a API
+    config_encrypted: Mapped[str] = mapped_column(Text)
+    # Override do time sobre o mapping padrão do conector (só o que mudou)
+    mapping: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sync_status: Mapped[str | None] = mapped_column(String(20))  # "ok" | "error"
+    last_sync_message: Mapped[str | None] = mapped_column(String(500))
+    last_sync_total: Mapped[int | None] = mapped_column(Integer)
+    last_sync_created: Mapped[int | None] = mapped_column(Integer)
+    last_sync_updated: Mapped[int | None] = mapped_column(Integer)
+
 class Issue(Base):
     __tablename__ = "issues"
 
@@ -54,6 +75,10 @@ class Issue(Base):
     raw_status: Mapped[str | None] = mapped_column(String(100))
     source_url: Mapped[str | None] = mapped_column(String(1000))
     labels: Mapped[list[str] | None] = mapped_column(JSON)
+    # Conexão que trouxe o ticket (None para webhooks e ingestão manual)
+    connection_id: Mapped[str | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="SET NULL"), index=True
+    )
 
 class IssueTransition(Base):
     __tablename__ = "issue_transitions"
