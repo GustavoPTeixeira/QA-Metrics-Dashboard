@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, field_validator
 
 from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
-from app.domain.schemas import IssueIngestPayload
+from app.domain.schemas import IssueIngestPayload, StatusEntry
 from app.integrations.connectors.base import RawTicket
 
 
@@ -131,9 +131,51 @@ def resolve_severity(raw: RawTicket, mapping: ConnectorMapping) -> Severity | No
     return None
 
 
+UNRESOLVED = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
+
+
+def canonical_history(
+    raw: RawTicket, mapping: ConnectorMapping, final_status: IssueStatus
+) -> list[StatusEntry] | None:
+    """
+    Histórico da ferramenta traduzido para status canônicos, sem repetições seguidas.
+
+    Mesmas regras das transições reconstruídas: um salto direto para Closed de um ticket
+    com data de resolução registra o Resolved antes (a correção entra no MTTR); sem data de
+    resolução é "fechado sem correção" e fica fora. Se o status atual não aparece no fim do
+    histórico (ex.: movido por label), entra uma transição final na última alteração.
+    """
+    if not raw.history:
+        return None
+    entries: list[StatusEntry] = []
+    for change in sorted(raw.history, key=lambda c: c.at):
+        status = mapping.lookup_status(change.raw_status, change.category) or mapping.default_status
+        if entries and entries[-1].status == status:
+            continue
+        if (
+            status == IssueStatus.CLOSED
+            and raw.resolved_at is not None
+            and entries
+            and entries[-1].status in UNRESOLVED
+        ):
+            entries.append(StatusEntry(status=IssueStatus.RESOLVED, at=change.at, actor=change.actor))
+        entries.append(StatusEntry(status=status, at=change.at, actor=change.actor))
+
+    if entries[-1].status != final_status:
+        at = max(raw.updated_at or entries[-1].at, entries[-1].at)
+        entries.append(StatusEntry(status=final_status, at=at, actor=raw.actor))
+    return entries
+
+
 def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
     status, _ = resolve_status(raw, mapping)
     severity = resolve_severity(raw, mapping)
+    history = canonical_history(raw, mapping, status)
+    resolved_at, closed_at = raw.resolved_at, raw.closed_at
+    if history:
+        # Datas derivadas do histórico: primeira resolução (MTTR) e último fechamento, se ainda fechado
+        resolved_at = next((e.at for e in history if e.status == IssueStatus.RESOLVED), None)
+        closed_at = history[-1].at if status == IssueStatus.CLOSED else None
 
     found_values = _source_values(raw, mapping.found_in_source)
     found_in = (
@@ -170,8 +212,8 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
         module_name=module_name or mapping.default_module,
         actor=raw.actor,
         created_at=raw.created_at or datetime.now(timezone.utc),
-        resolved_at=raw.resolved_at,
-        closed_at=raw.closed_at,
+        resolved_at=resolved_at,
+        closed_at=closed_at,
         provider=raw.provider,
         project=raw.project,
         issue_type=issue_type,
@@ -179,4 +221,5 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
         raw_status=raw.raw_status,
         source_url=raw.source_url,
         labels=raw.labels,
+        history=history,
     )

@@ -76,7 +76,9 @@ def _legacy_sync(provider: str, req: BaseModel, db: Session) -> dict[str, Any]:
     data = req.model_dump()
     max_results = data.pop("max_results")
     connector = resolve_connector(provider)
-    raw_tickets, mapping = fetch_raw_tickets(connector, ConnectorRequest(config=data, max_results=max_results))
+    raw_tickets, mapping = fetch_raw_tickets(
+        connector, ConnectorRequest(config=data, max_results=max_results), history=True
+    )
     return sync_tickets(connector, raw_tickets, mapping, db)
 
 

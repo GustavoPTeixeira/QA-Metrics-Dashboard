@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
@@ -9,6 +10,7 @@ from app.integrations.connectors.base import (
     Connector,
     ConnectorError,
     RawTicket,
+    StatusChange,
     check_response,
     display_name,
     flatten_value,
@@ -19,8 +21,9 @@ from app.integrations.connectors.mapping import ConnectorMapping
 
 BASE_FIELDS = [
     "summary", "priority", "status", "components", "labels", "reporter",
-    "created", "resolutiondate", "issuetype", "assignee", "project",
+    "created", "updated", "resolutiondate", "issuetype", "assignee", "project",
 ]
+PAGE_SIZE = 100
 
 
 class JiraConfig(BaseModel):
@@ -113,6 +116,7 @@ class JiraConnector(Connector):
             actor=user.get("displayName") or user.get("name") or "jira-sync",
             source_url=source_url,
             created_at=parse_iso_datetime(fields.get("created")),
+            updated_at=parse_iso_datetime(fields.get("updated")),
             resolved_at=parse_iso_datetime(fields.get("resolutiondate")),
         )
 
@@ -122,6 +126,7 @@ class JiraConnector(Connector):
         mapping: ConnectorMapping,
         max_results: int,
         transport: httpx.BaseTransport | None = None,
+        history: bool = False,
     ) -> list[RawTicket]:
         raw_url = config.base_url.strip()
         if not raw_url.startswith(("http://", "https://")):
@@ -132,26 +137,125 @@ class JiraConnector(Connector):
 
         # Campos customizados usados pelo mapping (ex.: severidade em customfield_10042)
         fields = BASE_FIELDS + sorted(mapping.referenced_fields() - set(BASE_FIELDS))
-        params = {
+        params: dict[str, Any] = {
             "jql": config.jql or f'project = "{project_key}" ORDER BY created DESC',
-            "maxResults": max_results,
+            "maxResults": min(max_results, PAGE_SIZE),
             "fields": ",".join(fields),
         }
+        if history:
+            params["expand"] = "changelog"
+
         with http_client(
             transport,
             auth=(config.email.strip(), config.api_token.strip()),
             headers={"Accept": "application/json"},
             follow_redirects=True,
         ) as client:
-            res = client.get(f"{base}/rest/api/3/search/jql", params=params)
-            if res.status_code == 404:
-                res = client.get(f"{base}/rest/api/3/search", params=params)
-            check_response(res, "Jira")
-            try:
-                data = res.json()
-            except ValueError as exc:
-                raise ConnectorError(
-                    f"Jira did not return valid JSON from {base}. Check your Jira URL and API token."
-                ) from exc
+            issues = self._search(client, base, params, max_results)
+            categories = self._status_categories(client, base) if history else {}
+            tickets = []
+            for raw in issues:
+                ticket = self.parse_webhook({"issue": raw})
+                if history:
+                    ticket.history = self._history(client, base, raw, ticket, categories)
+                tickets.append(ticket)
+        return tickets
 
-        return [self.parse_webhook({"issue": raw}) for raw in data.get("issues", [])]
+    def _search(self, client: httpx.Client, base: str, params: dict[str, Any], max_results: int) -> list[dict]:
+        """Pagina a busca: /search/jql (token) no Jira Cloud atual, /search (offset) nos antigos."""
+        url = f"{base}/rest/api/3/search/jql"
+        res = client.get(url, params=params)
+        legacy = res.status_code == 404
+        if legacy:
+            url = f"{base}/rest/api/3/search"
+            res = client.get(url, params=params)
+
+        issues: list[dict] = []
+        while True:
+            check_response(res, "Jira")
+            data = _json(res, base)
+            page = data.get("issues") or []
+            issues.extend(page)
+            if len(issues) >= max_results or not page:
+                break
+            if legacy:
+                start = data.get("startAt", 0) + len(page)
+                if start >= data.get("total", 0):
+                    break
+                res = client.get(url, params={**params, "startAt": start})
+            else:
+                token = data.get("nextPageToken")
+                if not token or data.get("isLast"):
+                    break
+                res = client.get(url, params={**params, "nextPageToken": token})
+        return issues[:max_results]
+
+    def _status_categories(self, client: httpx.Client, base: str) -> dict[str, str]:
+        """Categoria de cada status pelo nome, para mapear status customizados do histórico."""
+        res = client.get(f"{base}/rest/api/3/status")
+        if not res.is_success:
+            # Sem permissão para listar status: o histórico usa só os nomes
+            return {}
+        categories = {}
+        for status_obj in _json(res, base) or []:
+            name = (status_obj.get("name") or "").strip().lower()
+            key = (status_obj.get("statusCategory") or {}).get("key")
+            if name and key:
+                categories[name] = key
+        return categories
+
+    def _changelog(self, client: httpx.Client, base: str, raw: dict) -> list[dict]:
+        changelog = raw.get("changelog") or {}
+        histories = list(changelog.get("histories") or [])
+        if len(histories) >= changelog.get("total", len(histories)):
+            return histories
+        # A busca traz até 100 entradas por ticket; o resto vem do endpoint do changelog
+        histories, start = [], 0
+        while True:
+            res = client.get(
+                f"{base}/rest/api/3/issue/{raw['key']}/changelog",
+                params={"startAt": start, "maxResults": PAGE_SIZE},
+            )
+            check_response(res, "Jira")
+            data = _json(res, base)
+            page = data.get("values") or []
+            histories.extend(page)
+            start += len(page)
+            if not page or data.get("isLast") or start >= data.get("total", 0):
+                return histories
+
+    def _history(
+        self, client: httpx.Client, base: str, raw: dict, ticket: RawTicket, categories: dict[str, str]
+    ) -> list[StatusChange] | None:
+        if not ticket.created_at:
+            return None
+        changes = []
+        for entry in self._changelog(client, base, raw):
+            when = parse_iso_datetime(entry.get("created"))
+            if not when:
+                continue
+            for item in entry.get("items") or []:
+                if (item.get("fieldId") or item.get("field")) == "status":
+                    changes.append((when, item.get("fromString"), item.get("toString"), display_name(entry.get("author"))))
+        changes.sort(key=lambda c: c[0])
+
+        def change(at: datetime, name: str | None, actor: str | None = None) -> StatusChange:
+            category = categories.get((name or "").strip().lower())
+            if name == ticket.raw_status:
+                category = category or ticket.status_category
+            return StatusChange(at=at, raw_status=name, category=category, actor=actor)
+
+        # Status inicial: de onde saiu a primeira mudança; sem mudanças, o atual
+        initial = changes[0][1] if changes else ticket.raw_status
+        history = [change(ticket.created_at, initial, ticket.actor)]
+        history += [change(when, to_name, actor) for when, _, to_name, actor in changes]
+        return history
+
+
+def _json(res: httpx.Response, base: str) -> Any:
+    try:
+        return res.json()
+    except ValueError as exc:
+        raise ConnectorError(
+            f"Jira did not return valid JSON from {base}. Check your Jira URL and API token."
+        ) from exc

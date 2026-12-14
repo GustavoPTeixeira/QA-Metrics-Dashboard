@@ -187,6 +187,8 @@ Acesse o dashboard em: `http://localhost:3000`
 | `CORS_ORIGINS` | backend | `http://localhost:3000` | Origens que podem chamar a API pelo navegador (separadas por vírgula) |
 | `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas |
 | `BACKEND_URL` | frontend (servidor) | `NEXT_PUBLIC_API_URL` | URL da API vista pelo servidor do Next (no Docker: `http://backend:8000`) |
+| `SYNC_MAX_TICKETS` | backend | `5000` | Máximo de tickets por sync de uma conexão |
+| `CONNECTOR_ALLOWED_HOSTS` | backend | — | Servidores internos que os conectores podem acessar (hosts, IPs ou CIDR, separados por vírgula). Endereços privados e locais são recusados por padrão |
 | `SEED_DEMO_DATA` | Docker | `1` | Carrega dados de demonstração quando o banco está vazio |
 
 ---

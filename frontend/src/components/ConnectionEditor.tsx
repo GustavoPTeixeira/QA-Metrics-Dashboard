@@ -10,6 +10,7 @@ import {
   ConnectorPreview,
   SavedConnection,
 } from "@/types/api";
+import { describeSync } from "@/lib/sync";
 import {
   createConnection,
   previewConnection,
@@ -145,10 +146,7 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
       // Primeira importação logo depois de salvar; se falhar, a conexão fica salva com o erro registrado
       try {
         const result = await syncConnection(created.id);
-        onDone({
-          tone: "ok",
-          message: `Connected "${finalName}" and synced ${result.synced_total} tickets (${result.created} new, ${result.updated} updated).`,
-        });
+        onDone({ tone: "ok", message: describeSync(finalName, result) });
       } catch (err) {
         onDone({
           tone: "error",

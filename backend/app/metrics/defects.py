@@ -58,11 +58,14 @@ def calculate_reopen_rate(
         return ReopenRateResult(resolved_count=0, reopened_count=0, reopen_rate=0.0)
 
     reopened_issue_ids = set()
+    # Reabrir = voltar de Resolved/Closed para trabalho, seja Open ou direto para In Progress
+    # (Trello "Ready for QA" -> "Doing", Azure DevOps "Resolved" -> "Active")
     reopen_transitions = (
         session.query(IssueTransition)
         .filter(
             IssueTransition.issue_id.in_(list(resolved_cohort.keys())),
-            IssueTransition.to_status == IssueStatus.OPEN,
+            IssueTransition.from_status.in_([IssueStatus.RESOLVED, IssueStatus.CLOSED]),
+            IssueTransition.to_status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]),
         )
         .all()
     )

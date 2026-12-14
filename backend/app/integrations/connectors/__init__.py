@@ -10,7 +10,7 @@ from typing import Any
 from app.domain.enums import Provider
 from app.domain.schemas import IssueIngestPayload
 from app.integrations.connectors.azure_devops import AzureDevOpsConnector
-from app.integrations.connectors.base import Connector, ConnectorError, RawTicket
+from app.integrations.connectors.base import Connector, ConnectorError, RawTicket, StatusChange
 from app.integrations.connectors.github import GitHubConnector
 from app.integrations.connectors.jira import JiraConnector
 from app.integrations.connectors.mapping import ConnectorMapping, normalize, resolve_status
@@ -54,6 +54,7 @@ __all__ = [
     "ConnectorError",
     "ConnectorMapping",
     "RawTicket",
+    "StatusChange",
     "get_connector",
     "normalize",
     "resolve_status",

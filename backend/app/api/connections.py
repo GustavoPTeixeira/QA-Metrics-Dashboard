@@ -13,6 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.connectors import (
+    SYNC_MAX_TICKETS,
     build_mapping,
     build_preview,
     fetch_tickets,
@@ -58,7 +59,7 @@ class ConnectionPreviewRequest(BaseModel):
 
 
 class ConnectionSyncRequest(BaseModel):
-    max_results: int = Field(200, ge=1, le=500)
+    max_results: int = Field(SYNC_MAX_TICKETS, ge=1, le=SYNC_MAX_TICKETS)
 
 
 def _get(db: Session, connection_id: str) -> Connection:
@@ -245,13 +246,19 @@ def sync_connection(
         raise
     mapping = build_mapping(connector, conn.mapping)
     try:
-        raw_tickets = fetch_tickets(connector, config, mapping, max_results)
+        raw_tickets = fetch_tickets(connector, config, mapping, max_results, history=True)
     except ConnectorError as exc:
         _record_sync(conn, "error", str(exc))
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connector.label} sync failed: {exc}") from exc
 
     result = sync_tickets(connector, raw_tickets, mapping, db, connection_id=conn.id)
-    _record_sync(conn, "ok", f"Synced {result['synced_total']} tickets", result)
+    message = f"Synced {result['synced_total']} tickets"
+    if result["with_history"] < result["synced_total"]:
+        message += (
+            f"; change history imported for {result['with_history']}, "
+            "the rest have transitions rebuilt from their current status"
+        )
+    _record_sync(conn, "ok", message, result)
     db.commit()
     return {**result, "connection": serialize(conn, _ticket_count(db, conn.id))}

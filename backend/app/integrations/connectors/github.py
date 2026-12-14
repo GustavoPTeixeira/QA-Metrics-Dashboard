@@ -1,3 +1,5 @@
+from collections import defaultdict
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -7,12 +9,17 @@ from app.domain.enums import IssueStatus, IssueType, Provider, Severity
 from app.integrations.connectors.base import (
     Connector,
     RawTicket,
+    StatusChange,
     check_response,
     display_name,
     http_client,
     parse_iso_datetime,
 )
 from app.integrations.connectors.mapping import ConnectorMapping
+
+PAGE_SIZE = 100
+# Teto do feed de eventos (10 mil eventos); além disso o histórico das issues antigas é reconstruído
+MAX_EVENT_PAGES = 100
 
 # Labels de severidade comuns em repositórios; a ordem define a prioridade
 LABEL_SEVERITY_MAP = {
@@ -105,6 +112,7 @@ class GitHubConnector(Connector):
             ),
             source_url=issue.get("html_url"),
             created_at=parse_iso_datetime(issue.get("created_at")),
+            updated_at=parse_iso_datetime(issue.get("updated_at")),
             resolved_at=resolved_at,
             closed_at=closed_at if raw_status != "open" else None,
         )
@@ -115,6 +123,7 @@ class GitHubConnector(Connector):
         mapping: ConnectorMapping,
         max_results: int,
         transport: httpx.BaseTransport | None = None,
+        history: bool = False,
     ) -> list[RawTicket]:
         repo = config.repo_full_name.strip().strip("/")
         headers = {"Accept": "application/vnd.github+json"}
@@ -122,17 +131,93 @@ class GitHubConnector(Connector):
             headers["Authorization"] = f"Bearer {config.token.strip()}"
 
         with http_client(transport, headers=headers) as client:
-            # TODO(M2): paginação além de 100 itens
-            res = client.get(
-                f"https://api.github.com/repos/{repo}/issues",
-                params={"state": "all", "per_page": min(max_results, 100)},
-            )
-            check_response(res, "GitHub")
-            items = res.json()
+            items = self._issues(client, repo, max_results)
+            events = self._state_events(client, repo) if history else None
 
         repository = {"name": repo.split("/")[-1], "full_name": repo}
-        return [
-            self.parse_webhook({"issue": item, "repository": repository})
-            for item in items
-            if "pull_request" not in item
-        ]
+        tickets = []
+        for item in items:
+            ticket = self.parse_webhook({"issue": item, "repository": repository})
+            if events is not None:
+                ticket.history = _history(ticket, item, events)
+            tickets.append(ticket)
+        return tickets
+
+    def _issues(self, client: httpx.Client, repo: str, max_results: int) -> list[dict]:
+        # A listagem mistura pull requests: pagina até juntar max_results issues de verdade
+        items: list[dict] = []
+        page = 1
+        while len(items) < max_results:
+            res = client.get(
+                f"https://api.github.com/repos/{repo}/issues",
+                params={"state": "all", "sort": "created", "direction": "desc", "per_page": PAGE_SIZE, "page": page},
+            )
+            check_response(res, "GitHub")
+            batch = res.json()
+            items.extend(item for item in batch if "pull_request" not in item)
+            if len(batch) < PAGE_SIZE:
+                break
+            page += 1
+        return items[:max_results]
+
+    def _state_events(self, client: httpx.Client, repo: str) -> "StateEvents":
+        """Fechamentos e reaberturas de todas as issues do repositório (um feed só, paginado)."""
+        by_number: dict[int, list[tuple[datetime, str, str | None, str | None]]] = defaultdict(list)
+        timestamps: list[datetime] = []
+        complete = False
+        for page in range(1, MAX_EVENT_PAGES + 1):
+            res = client.get(
+                f"https://api.github.com/repos/{repo}/issues/events",
+                params={"per_page": PAGE_SIZE, "page": page},
+            )
+            check_response(res, "GitHub")
+            batch = res.json()
+            for event in batch:
+                when = parse_iso_datetime(event.get("created_at"))
+                if not when:
+                    continue
+                timestamps.append(when)
+                number = (event.get("issue") or {}).get("number")
+                if number is not None and event.get("event") in ("closed", "reopened"):
+                    by_number[number].append(
+                        (when, event["event"], event.get("state_reason"), (event.get("actor") or {}).get("login"))
+                    )
+            if len(batch) < PAGE_SIZE:
+                complete = True
+                break
+
+        # Feed cortado: só dá para confiar no histórico de issues criadas depois do evento mais
+        # antigo lido, e só se o feed vem do mais novo para o mais antigo
+        covered_from = None
+        if not complete and timestamps and timestamps[0] >= timestamps[-1]:
+            covered_from = timestamps[-1]
+        return StateEvents(by_number, complete, covered_from)
+
+
+class StateEvents:
+    def __init__(self, by_number: dict, complete: bool, covered_from: datetime | None):
+        self.by_number = by_number
+        self.complete = complete
+        self.covered_from = covered_from
+
+    def covers(self, created_at: datetime | None) -> bool:
+        if self.complete:
+            return True
+        return created_at is not None and self.covered_from is not None and created_at >= self.covered_from
+
+
+def _history(ticket: RawTicket, item: dict, events: StateEvents) -> list[StatusChange] | None:
+    if not ticket.created_at or not events.covers(ticket.created_at):
+        return None
+    history = [StatusChange(at=ticket.created_at, raw_status="open", actor=ticket.actor)]
+    changes = sorted(events.by_number.get(item.get("number"), []), key=lambda e: e[0])
+    for index, (when, kind, reason, actor) in enumerate(changes):
+        if kind == "reopened":
+            history.append(StatusChange(at=when, raw_status="open", actor=actor))
+            continue
+        if reason is None and index == len(changes) - 1 and (item.get("state") or "").lower() == "closed":
+            # Evento sem motivo: o motivo atual da issue vale para o último fechamento
+            reason = item.get("state_reason")
+        raw_status = "closed (not planned)" if reason == "not_planned" else "closed"
+        history.append(StatusChange(at=when, raw_status=raw_status, actor=actor))
+    return history

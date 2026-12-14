@@ -7,6 +7,9 @@ ConnectorMapping, que cada time pode sobrescrever.
 """
 from __future__ import annotations
 
+import ipaddress
+import os
+import socket
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,6 +26,16 @@ if TYPE_CHECKING:
 
 class ConnectorError(Exception):
     """Falha ao falar com a ferramenta. A mensagem nunca inclui credenciais."""
+
+
+@dataclass
+class StatusChange:
+    """Entrada do ticket num status, como a ferramenta registrou no histórico."""
+
+    at: datetime
+    raw_status: str | None
+    category: str | None = None
+    actor: str | None = None
 
 
 @dataclass
@@ -44,8 +57,13 @@ class RawTicket:
     actor: str = "sync"
     source_url: str | None = None
     created_at: datetime | None = None
+    # Última alteração na ferramenta: data da transição final quando ela não aparece no histórico
+    updated_at: datetime | None = None
     resolved_at: datetime | None = None
     closed_at: datetime | None = None
+    # Histórico completo de status, começando pelo status inicial na criação.
+    # None = a ferramenta não forneceu (ou só parte dele): as transições são reconstruídas.
+    history: list[StatusChange] | None = None
 
 
 class Connector(ABC):
@@ -65,16 +83,80 @@ class Connector(ABC):
         mapping: ConnectorMapping,
         max_results: int,
         transport: httpx.BaseTransport | None = None,
+        history: bool = False,
     ) -> list[RawTicket]:
-        """Busca tickets na API da ferramenta. `transport` permite testar sem rede."""
+        """
+        Busca até `max_results` tickets, os mais recentes primeiro, paginando o que for preciso.
+        `history=True` traz também o histórico de status (sync); o preview não precisa.
+        `transport` permite testar sem rede.
+        """
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         raise NotImplementedError(f"{self.label} webhooks are not supported yet")
 
 
+ALLOWED_HOSTS_ENV = "CONNECTOR_ALLOWED_HOSTS"
+
+
+def resolve_host(host: str) -> list[str]:
+    return sorted({info[4][0] for info in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)})
+
+
+def _allowed_entries() -> list[str]:
+    return [e.strip().lower() for e in os.getenv(ALLOWED_HOSTS_ENV, "").split(",") if e.strip()]
+
+
+def _in_allowlist(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, entries: list[str]) -> bool:
+    for entry in entries:
+        try:
+            if ip in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def check_host(url: httpx.URL) -> None:
+    """
+    Recusa endereços privados, locais e de metadados de nuvem (SSRF): as URLs do Jira e do
+    Azure DevOps vêm do usuário e o servidor faz a requisição com credenciais. Servidores
+    internos legítimos entram em CONNECTOR_ALLOWED_HOSTS (hosts, IPs ou faixas CIDR).
+
+    Limite conhecido: a checagem resolve o DNS antes do httpx, então um DNS que muda de
+    resposta entre as duas consultas (rebinding) não é coberto.
+    """
+    host = (url.host or "").lower()
+    entries = _allowed_entries()
+    if host in entries:
+        return
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            addresses = [ipaddress.ip_address(a) for a in resolve_host(host)]
+        except OSError as exc:
+            raise ConnectorError(f"Could not resolve {host}. Check the URL.") from exc
+    for ip in addresses:
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if ip.is_global or _in_allowlist(ip, entries):
+            continue
+        raise ConnectorError(
+            f"{host} points to a private or local address. "
+            f"If it's your own server, add it to {ALLOWED_HOSTS_ENV}."
+        )
+
+
+def _guard_request(request: httpx.Request) -> None:
+    check_host(request.url)
+
+
 def http_client(transport: httpx.BaseTransport | None = None, **kwargs: Any) -> httpx.Client:
     kwargs.setdefault("timeout", 15.0)
-    return httpx.Client(transport=transport, **kwargs)
+    # Vale para todas as requisições, inclusive as de redirect
+    hooks = dict(kwargs.pop("event_hooks", None) or {})
+    hooks["request"] = [_guard_request, *hooks.get("request", [])]
+    return httpx.Client(transport=transport, event_hooks=hooks, **kwargs)
 
 
 def check_response(res: httpx.Response, label: str) -> None:

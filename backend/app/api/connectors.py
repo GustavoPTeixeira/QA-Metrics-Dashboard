@@ -1,4 +1,6 @@
+import os
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import httpx
@@ -25,21 +27,40 @@ from app.integrations.connectors.mapping import resolve_severity
 
 router = APIRouter(prefix="/connectors", tags=["Connectors"])
 
+# Teto de tickets por sync (o preview usa 50). Projetos maiores: aumente via env.
+SYNC_MAX_TICKETS = int(os.getenv("SYNC_MAX_TICKETS", "5000"))
+# Num import em lote, ticket criado antes disso é histórico, não incidente novo
+NEW_TICKET_WINDOW = timedelta(hours=24)
+
 
 class ConnectorRequest(BaseModel):
     config: dict[str, Any]
     # Override parcial do mapping padrão (ex.: {"status_map": {"Pronto p/ QA": "Resolved"}})
     mapping: dict[str, Any] | None = None
-    max_results: int = Field(50, ge=1, le=500)
+    max_results: int = Field(50, ge=1, le=SYNC_MAX_TICKETS)
+
+
+def _is_recent(created_at: datetime | None) -> bool:
+    if created_at is None:
+        return True
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) - created_at <= NEW_TICKET_WINDOW
 
 
 def process_ticket(
-    normalized: IssueIngestPayload, db: Session, connection_id: str | None = None
+    normalized: IssueIngestPayload, db: Session, connection_id: str | None = None, bulk: bool = False
 ) -> dict[str, Any]:
-    """Grava o ticket e dispara o alerta de P1 quando ele nasce ou muda de status."""
+    """
+    Grava o ticket e dispara o alerta de P1 quando ele nasce ou muda de status.
+    `bulk` (sync): um ticket antigo importado pela primeira vez não é incidente novo e não alerta.
+    """
     result = upsert_issue(db, normalized, connection_id=connection_id)
     # Edições e re-syncs do mesmo ticket não devem repetir o page de P1
-    alert = evaluate_issue_instant_alert(normalized) if result.get("status_changed") else None
+    should_alert = result.get("status_changed") and not (
+        bulk and result["status"] == "created" and not _is_recent(normalized.created_at)
+    )
+    alert = evaluate_issue_instant_alert(normalized) if should_alert else None
     alert_dispatched = dispatch_slack_alert(alert) if alert else False
     return {
         **result,
@@ -84,20 +105,26 @@ def build_mapping(connector: Connector, *overrides: dict[str, Any] | None) -> Co
 
 
 def fetch_tickets(
-    connector: Connector, config: BaseModel, mapping: ConnectorMapping, max_results: int
+    connector: Connector,
+    config: BaseModel,
+    mapping: ConnectorMapping,
+    max_results: int,
+    history: bool = False,
 ) -> list[RawTicket]:
     """Busca na ferramenta; qualquer falha vira ConnectorError com mensagem segura para exibir."""
     try:
-        return connector.fetch(config, mapping, max_results)
+        return connector.fetch(config, mapping, max_results, history=history)
     except httpx.HTTPError as exc:
         raise ConnectorError(f"Could not reach {connector.label}: {exc}") from exc
 
 
-def fetch_raw_tickets(connector: Connector, req: ConnectorRequest) -> tuple[list[RawTicket], ConnectorMapping]:
+def fetch_raw_tickets(
+    connector: Connector, req: ConnectorRequest, history: bool = False
+) -> tuple[list[RawTicket], ConnectorMapping]:
     config = load_config(connector, req.config)
     mapping = build_mapping(connector, req.mapping)
     try:
-        return fetch_tickets(connector, config, mapping, req.max_results), mapping
+        return fetch_tickets(connector, config, mapping, req.max_results, history), mapping
     except ConnectorError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"{connector.label} sync failed: {exc}") from exc
 
@@ -111,7 +138,7 @@ def sync_tickets(
 ) -> dict[str, Any]:
     created = updated = 0
     for raw in raw_tickets:
-        res = process_ticket(normalize(raw, mapping), db, connection_id)
+        res = process_ticket(normalize(raw, mapping), db, connection_id, bulk=True)
         if res["status"] == "created":
             created += 1
         else:
@@ -121,6 +148,8 @@ def sync_tickets(
         "synced_total": len(raw_tickets),
         "created": created,
         "updated": updated,
+        # Tickets com o histórico real da ferramenta; os outros têm as transições reconstruídas
+        "with_history": sum(1 for raw in raw_tickets if raw.history is not None),
     }
 
 
@@ -224,5 +253,5 @@ def sync_connector(
     _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
     connector = resolve_connector(provider)
-    raw_tickets, mapping = fetch_raw_tickets(connector, req)
+    raw_tickets, mapping = fetch_raw_tickets(connector, req, history=True)
     return sync_tickets(connector, raw_tickets, mapping, db)

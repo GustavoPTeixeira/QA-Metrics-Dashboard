@@ -1,3 +1,5 @@
+from collections import defaultdict
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -8,6 +10,7 @@ from app.domain.enums import IssueStatus, IssueType, Provider, Severity
 from app.integrations.connectors.base import (
     Connector,
     RawTicket,
+    StatusChange,
     check_response,
     display_name,
     flatten_value,
@@ -15,6 +18,11 @@ from app.integrations.connectors.base import (
     parse_iso_datetime,
 )
 from app.integrations.connectors.mapping import ConnectorMapping
+
+
+BATCH_SIZE = 200
+# Teto do feed de revisões; além disso as transições são reconstruídas
+MAX_REVISION_BATCHES = 500
 
 
 class AzureDevOpsConfig(BaseModel):
@@ -99,6 +107,7 @@ class AzureDevOpsConnector(Connector):
             actor=actor or "ado-webhook",
             source_url=html_link,
             created_at=parse_iso_datetime(fields.get("System.CreatedDate")),
+            updated_at=parse_iso_datetime(fields.get("System.ChangedDate")),
             resolved_at=parse_iso_datetime(
                 fields.get("Microsoft.VSTS.Common.ResolvedDate")
                 or fields.get("Microsoft.VSTS.Common.ClosedDate")
@@ -111,6 +120,7 @@ class AzureDevOpsConnector(Connector):
         mapping: ConnectorMapping,
         max_results: int,
         transport: httpx.BaseTransport | None = None,
+        history: bool = False,
     ) -> list[RawTicket]:
         org = config.org_url.strip().rstrip("/")
         project = config.project.strip()
@@ -124,18 +134,87 @@ class AzureDevOpsConnector(Connector):
             )
         }
         with http_client(transport, auth=("", config.pat.strip())) as client:
-            wiql_res = client.post(f"{org}/{project_path}/_apis/wit/wiql?api-version=7.1", json=wiql)
+            wiql_res = client.post(
+                f"{org}/{project_path}/_apis/wit/wiql",
+                params={"$top": max_results, "api-version": "7.1"},
+                json=wiql,
+            )
             check_response(wiql_res, "Azure DevOps")
-            work_items = wiql_res.json().get("workItems", [])[:max_results]
-            if not work_items:
+            ids = [wi["id"] for wi in wiql_res.json().get("workItems", [])][:max_results]
+            if not ids:
                 return []
 
-            ids = ",".join(str(wi["id"]) for wi in work_items)
-            batch_res = client.get(
-                f"{org}/{project_path}/_apis/wit/workitems",
-                params={"ids": ids, "$expand": "Links", "api-version": "7.1"},
-            )
-            check_response(batch_res, "Azure DevOps")
-            items = batch_res.json().get("value", [])
+            items = []
+            # A API aceita até 200 ids por chamada
+            for start in range(0, len(ids), BATCH_SIZE):
+                batch_res = client.get(
+                    f"{org}/{project_path}/_apis/wit/workitems",
+                    params={
+                        "ids": ",".join(str(i) for i in ids[start:start + BATCH_SIZE]),
+                        "$expand": "Links",
+                        "api-version": "7.1",
+                    },
+                )
+                check_response(batch_res, "Azure DevOps")
+                items.extend(batch_res.json().get("value", []))
 
-        return [self.parse_webhook({"resource": item}) for item in items]
+            revisions = self._revisions(client, org, project_path) if history else None
+
+        tickets = []
+        for item in items:
+            ticket = self.parse_webhook({"resource": item})
+            if revisions is not None:
+                ticket.history = _history(ticket, revisions.get(item.get("id"), []))
+            tickets.append(ticket)
+        return tickets
+
+    def _revisions(
+        self, client: httpx.Client, org: str, project_path: str
+    ) -> dict[int, list[tuple[int, datetime, str, str | None]]] | None:
+        """
+        Estado de cada revisão de todos os work items do projeto, num feed só (API de reporting).
+        None se o feed não terminou dentro do teto: aí as transições são reconstruídas.
+        """
+        by_id: dict[int, list[tuple[int, datetime, str, str | None]]] = defaultdict(list)
+        params = {
+            "fields": "System.State,System.ChangedDate,System.ChangedBy",
+            "includeLatestOnly": "false",
+            "api-version": "7.1",
+        }
+        for _ in range(MAX_REVISION_BATCHES):
+            res = client.get(f"{org}/{project_path}/_apis/wit/reporting/workitemrevisions", params=params)
+            check_response(res, "Azure DevOps")
+            data = res.json()
+            for revision in data.get("values") or []:
+                fields = revision.get("fields") or {}
+                when = parse_iso_datetime(fields.get("System.ChangedDate"))
+                state = fields.get("System.State")
+                if revision.get("id") is None or not when or not state:
+                    continue
+                by_id[revision["id"]].append((revision.get("rev") or 0, when, str(state), _person(fields.get("System.ChangedBy"))))
+            token = data.get("continuationToken")
+            if data.get("isLastBatch") or not token:
+                return by_id
+            params = {**params, "continuationToken": token}
+        return None
+
+
+def _person(value: Any) -> str | None:
+    # O reporting devolve "Nome <email>"; só o nome vai para o histórico
+    name = display_name(value)
+    return name.split(" <", 1)[0] if name else None
+
+
+def _history(
+    ticket: RawTicket, revisions: list[tuple[int, datetime, str, str | None]]
+) -> list[StatusChange] | None:
+    if not revisions:
+        return None
+    revisions = sorted(revisions)
+    history = []
+    for _, when, state, actor in revisions:
+        # Revisões que não mudam o estado são ignoradas no mapping (status repetido)
+        history.append(StatusChange(at=when, raw_status=state, actor=actor))
+    if ticket.created_at and ticket.created_at < history[0].at:
+        history[0] = StatusChange(at=ticket.created_at, raw_status=history[0].raw_status, actor=history[0].actor)
+    return history

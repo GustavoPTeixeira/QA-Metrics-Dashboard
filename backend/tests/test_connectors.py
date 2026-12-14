@@ -351,7 +351,7 @@ def test_preview_reports_unmapped_statuses_and_applies_team_override(client):
 def test_sync_imports_trello_tickets_with_lifecycle_and_is_idempotent(client):
     body = {"config": TRELLO_CONFIG, "mapping": {"status_map": {"Blocked": "In Progress"}}}
     first = client.post("/api/connectors/trello/sync", json=body, headers=API_HEADERS).json()
-    assert first == {"provider": "trello", "synced_total": 4, "created": 4, "updated": 0}
+    assert first == {"provider": "trello", "synced_total": 4, "created": 4, "updated": 0, "with_history": 4}
 
     second = client.post("/api/connectors/trello/sync", json=body, headers=API_HEADERS).json()
     assert (second["created"], second["updated"]) == (0, 4)
@@ -365,8 +365,11 @@ def test_sync_imports_trello_tickets_with_lifecycle_and_is_idempotent(client):
             .order_by(IssueTransition.transitioned_at.asc())
             .all()
         )
-        # Sem transições duplicadas no segundo sync
-        assert [t.to_status for t in transitions] == [IssueStatus.OPEN, IssueStatus.RESOLVED, IssueStatus.CLOSED]
+        # Histórico real das listas (inclui o Doing), sem transições duplicadas no segundo sync
+        assert [t.to_status for t in transitions] == [
+            IssueStatus.OPEN, IssueStatus.IN_PROGRESS, IssueStatus.RESOLVED, IssueStatus.CLOSED
+        ]
+        assert transitions[2].transitioned_at.replace(tzinfo=timezone.utc) == _dt(3)
         blocked = session.query(Issue).filter(Issue.external_key == "TRELLO-bbb222").one()
         assert blocked.status == IssueStatus.IN_PROGRESS
 

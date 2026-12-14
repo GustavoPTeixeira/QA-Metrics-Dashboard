@@ -136,6 +136,8 @@ export interface ConnectorSyncResult {
   synced_total: number;
   created: number;
   updated: number;
+  // Tickets com o histórico real de status; os outros têm as transições reconstruídas
+  with_history: number;
 }
 
 // Override do time sobre o mapping padrão da ferramenta

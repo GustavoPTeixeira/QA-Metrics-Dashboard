@@ -10,6 +10,8 @@ services:
       # Troque antes de expor fora da sua máquina (o frontend usa a mesma chave)
       - INGEST_API_KEY=${INGEST_API_KEY:-qa-secret-token}
       - CORS_ORIGINS=http://localhost:3000
+      # Servidores internos que os conectores podem acessar (ex.: Azure DevOps Server na rede)
+      - CONNECTOR_ALLOWED_HOSTS=${CONNECTOR_ALLOWED_HOSTS:-}
       # 1 = dados de demonstração quando o banco está vazio; 0 = começa vazio
       - SEED_DEMO_DATA=${SEED_DEMO_DATA:-1}
     volumes:

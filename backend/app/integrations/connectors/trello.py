@@ -8,6 +8,7 @@ Trello: não tem status nem data de resolução, só listas.
 """
 import re
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,6 +19,7 @@ from app.domain.enums import IssueStatus, IssueType, Provider
 from app.integrations.connectors.base import (
     Connector,
     RawTicket,
+    StatusChange,
     check_response,
     http_client,
     parse_iso_datetime,
@@ -28,6 +30,13 @@ from app.integrations.connectors.mapping import ConnectorMapping
 API = "https://api.trello.com/1"
 ARCHIVED = "Archived"
 RESOLVED_LIKE = (IssueStatus.RESOLVED, IssueStatus.CLOSED)
+
+# Ações que criam um card no board, movimentações e arquivamento
+CREATE_ACTIONS = ("createCard", "copyCard", "convertToCardFromCheckItem", "moveCardToBoard")
+ACTION_FILTER = ",".join([*CREATE_ACTIONS, "updateCard:idList", "updateCard:closed"])
+ACTION_PAGE = 1000
+# Teto de 20 mil ações; cards mais antigos que isso ficam com a resolução reconstruída
+MAX_ACTION_PAGES = 20
 
 # Nomes de lista comuns em boards de QA; o time ajusta no preview
 DEFAULT_LISTS: dict[IssueStatus, list[str]] = {
@@ -86,6 +95,7 @@ class TrelloConnector(Connector):
         mapping: ConnectorMapping,
         max_results: int,
         transport: httpx.BaseTransport | None = None,
+        history: bool = False,
     ) -> list[RawTicket]:
         board_id = board_id_from(config.board)
         # Credenciais no header (não na query string), para não vazarem em URLs de erro/log
@@ -104,28 +114,24 @@ class TrelloConnector(Connector):
                 f"/boards/{board_id}/cards/all",
                 fields="name,idList,labels,closed,shortLink,shortUrl,dateLastActivity,idMembers",
             )
-            # TODO(M2): paginar o histórico; acima de 1000 ações cai no fallback de dateLastActivity
-            actions = get(
-                f"/boards/{board_id}/actions",
-                filter="updateCard:idList,updateCard:closed",
-                limit=1000,
-            )
+            # Preview só precisa da página mais recente; o sync lê o histórico inteiro (até o teto)
+            actions, complete = _actions(get, board_id, MAX_ACTION_PAGES if history else 1)
 
         list_names = {lst["id"]: lst.get("name", "") for lst in lists}
         member_names = {m["id"]: m.get("fullName") or m.get("username") for m in members}
-
-        moves: dict[str, list[tuple[datetime, str]]] = defaultdict(list)
-        archived_at: dict[str, datetime] = {}
-        for action in actions:
-            data = action.get("data") or {}
-            card_id = (data.get("card") or {}).get("id")
-            when = parse_iso_datetime(action.get("date"))
-            if not card_id or not when:
-                continue
-            if (data.get("listAfter") or {}).get("id"):
-                moves[card_id].append((when, data["listAfter"]["id"]))
-            elif (data.get("card") or {}).get("closed") is True:
-                archived_at[card_id] = max(when, archived_at.get(card_id, when))
+        events = _card_events(actions)
+        moves = {
+            card_id: [(e.at, e.list_id) for e in card_events if e.kind == "move"]
+            for card_id, card_events in events.items()
+        }
+        archived_at = {
+            card_id: max(e.at for e in card_events if e.kind == "archive")
+            for card_id, card_events in events.items()
+            if any(e.kind == "archive" for e in card_events)
+        }
+        # Ações vêm da mais nova para a mais antiga: cards criados antes da mais antiga lida
+        # têm o histórico incompleto
+        oldest_action = min((e.at for card_events in events.values() for e in card_events), default=None)
 
         def list_status(list_id: str) -> IssueStatus:
             return mapping.lookup_status(list_names.get(list_id)) or mapping.default_status
@@ -137,6 +143,7 @@ class TrelloConnector(Connector):
             raw_status = ARCHIVED if card.get("closed") else list_names.get(card.get("idList"), "")
             status = mapping.lookup_status(raw_status) or mapping.default_status
             last_activity = parse_iso_datetime(card.get("dateLastActivity"))
+            created_at = created_at_from_id(card_id)
             card_moves = sorted(moves.get(card_id, []))
 
             resolved_at = closed_at = None
@@ -152,6 +159,11 @@ class TrelloConnector(Connector):
                 if status == IssueStatus.CLOSED:
                     entered_closed = [when for when, list_id in card_moves if list_status(list_id) == IssueStatus.CLOSED]
                     closed_at = archived_at.get(card_id) or (entered_closed[-1] if entered_closed else last_activity)
+
+            card_history = None
+            covered = complete or (created_at is not None and oldest_action is not None and created_at >= oldest_action)
+            if history and created_at and covered:
+                card_history = _history(created_at, card, events.get(card_id, []), list_names)
 
             assignees = [member_names[m] for m in card.get("idMembers", []) if member_names.get(m)]
             tickets.append(
@@ -170,9 +182,90 @@ class TrelloConnector(Connector):
                     assignee=", ".join(assignees)[:200] or None,
                     actor="trello-sync",
                     source_url=card.get("shortUrl"),
-                    created_at=created_at_from_id(card_id),
+                    created_at=created_at,
+                    updated_at=last_activity,
                     resolved_at=resolved_at,
                     closed_at=closed_at,
+                    history=card_history,
                 )
             )
         return tickets
+
+
+@dataclass
+class CardEvent:
+    at: datetime
+    # "create", "move", "archive" ou "unarchive"
+    kind: str
+    list_id: str | None = None
+    list_before: str | None = None
+    actor: str | None = None
+
+
+def _actions(get: Any, board_id: str, max_pages: int) -> tuple[list[dict], bool]:
+    """Ações do board, da mais nova para a mais antiga, paginando por `before`."""
+    actions: list[dict] = []
+    before = None
+    for _ in range(max_pages):
+        params: dict[str, Any] = {"filter": ACTION_FILTER, "limit": ACTION_PAGE}
+        if before:
+            params["before"] = before
+        page = get(f"/boards/{board_id}/actions", **params)
+        actions.extend(page)
+        if len(page) < ACTION_PAGE:
+            return actions, True
+        before = page[-1].get("id")
+        if not before:
+            # Sem id não dá para pedir a próxima página: histórico tratado como incompleto
+            break
+    return actions, False
+
+
+def _card_events(actions: list[dict]) -> dict[str, list[CardEvent]]:
+    events: dict[str, list[CardEvent]] = defaultdict(list)
+    for action in actions:
+        data = action.get("data") or {}
+        card = data.get("card") or {}
+        when = parse_iso_datetime(action.get("date"))
+        if not card.get("id") or not when:
+            continue
+        actor = (action.get("memberCreator") or {}).get("fullName")
+        if action.get("type") in CREATE_ACTIONS:
+            events[card["id"]].append(CardEvent(when, "create", (data.get("list") or {}).get("id"), actor=actor))
+        elif (data.get("listAfter") or {}).get("id"):
+            events[card["id"]].append(
+                CardEvent(when, "move", data["listAfter"]["id"], (data.get("listBefore") or {}).get("id"), actor)
+            )
+        elif card.get("closed") is True:
+            events[card["id"]].append(CardEvent(when, "archive", actor=actor))
+        elif card.get("closed") is False and (data.get("old") or {}).get("closed") is True:
+            events[card["id"]].append(CardEvent(when, "unarchive", actor=actor))
+    return events
+
+
+def _history(
+    created_at: datetime, card: dict, events: list[CardEvent], list_names: dict[str, str]
+) -> list[StatusChange]:
+    events = sorted(events, key=lambda e: e.at)
+    created = next((e for e in events if e.kind == "create" and e.list_id), None)
+    first_move = next((e for e in events if e.kind == "move"), None)
+    # Lista inicial: a da criação, ou de onde saiu a primeira movimentação; sem nenhuma, Open (padrão)
+    current = created.list_id if created else (first_move.list_before if first_move else None)
+    if current is None and not first_move:
+        current = card.get("idList")
+
+    history = [StatusChange(at=created_at, raw_status=list_names.get(current) if current else None)]
+    archived = False
+    for event in events:
+        if event.kind == "move":
+            current = event.list_id
+            if not archived:
+                history.append(StatusChange(at=event.at, raw_status=list_names.get(current), actor=event.actor))
+        elif event.kind == "archive":
+            archived = True
+            history.append(StatusChange(at=event.at, raw_status=ARCHIVED, actor=event.actor))
+        elif event.kind == "unarchive":
+            archived = False
+            back_to = current or card.get("idList")
+            history.append(StatusChange(at=event.at, raw_status=list_names.get(back_to), actor=event.actor))
+    return history

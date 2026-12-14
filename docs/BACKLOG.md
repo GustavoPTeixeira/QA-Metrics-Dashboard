@@ -110,7 +110,7 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 
 ### M2 — Reliable sync
 
-Branch: `m2-reliable-sync`. Slice 1 (saved connections) complete — 88 backend tests passing.
+Branch: `m2-reliable-sync`. Slice 1 (saved connections) and slice 2 (complete import) done — 108 backend tests passing.
 
 | Item | Notes |
 |------|-------|
@@ -118,10 +118,12 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections) complete — 88 backend 
 | ✅ Ingest key out of the browser bundle | The UI calls a Next.js server route (`/api/backend/...`) that adds the key server-side. Only `connectors`/`connections` are forwarded; cross-site requests are refused. |
 | ✅ Sync status UI | Connections list: last sync time, result or error, ticket count; Sync now / Edit / Remove. Status mapping chosen in the preview is saved with the connection. |
 | ✅ Migrations run on startup | `python -m app.db.migrate`; old `create_all` databases are stamped at the matching revision, then upgraded. |
-| Pagination (no more 500-ticket cap) | |
-| Scheduled incremental sync (`updated since`) | Plus webhooks where the tool supports them, attached to a saved connection so they use its mapping. |
-| Import change history | Jira changelog, GitHub issue events, ADO revisions, Trello actions → correct MTTR / reopen from day one. |
-| Host allowlist for sync endpoints | SSRF: Jira / ADO base URLs are user-supplied. |
+| ✅ Pagination | Every tool pages through its API up to `SYNC_MAX_TICKETS` (default 5000) per sync; the preview still reads 50. |
+| ✅ Import change history | Jira changelog (plus `/status` categories for custom statuses), GitHub close/reopen events, Azure DevOps reporting revisions, Trello list moves and archiving. Transitions come from the tool with real dates, so MTTR and reopen are right from the first import. Where a feed hits its cap, only tickets fully covered get history; the rest keep the rebuilt transitions, and the sync result says how many. |
+| ✅ Host allowlist (SSRF) | Private, loopback, link-local and cloud-metadata addresses are refused, redirects included. Internal servers (e.g. Azure DevOps Server) go in `CONNECTOR_ALLOWED_HOSTS`. Known gap: DNS rebinding between the check and the request. |
+| ✅ No alert storm on import | A sync only pages Slack for P1s created in the last 24h or that changed since the last sync; webhooks unchanged. |
+| Scheduled incremental sync (`updated since`) + background runs | Large syncs run inside the HTTP request today. Plus webhooks where the tool supports them, attached to a saved connection so they use its mapping. |
+| Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
 | Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
 
 ### M3 — QA workspace (the new home screen)
@@ -170,7 +172,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections) complete — 88 backend 
 
 | Item | Type |
 |------|------|
-| Reopens going straight to In Progress aren't counted as reopens | Metric bug |
+| ✅ Reopens going straight to In Progress are now counted (Resolved/Closed → Open or In Progress) | Metric bug |
 | Heatmap groups by module *name* (not unique) | Data bug |
 | Density falls back to raw defect count when module has no tests | Metric semantics |
 | Slack header text can exceed 150-char limit (long scenario titles) | Integration bug |

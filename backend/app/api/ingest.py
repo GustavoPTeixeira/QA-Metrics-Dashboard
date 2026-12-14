@@ -1,6 +1,6 @@
 import os
 import secrets
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
@@ -190,6 +190,16 @@ def upsert_issue(
         if connection_id:
             issue.connection_id = connection_id
 
+        status_changed = old_status != payload.status
+        if payload.history:
+            # Histórico da ferramenta é a fonte da verdade, inclusive para as datas
+            issue.created_at = payload.created_at or issue.created_at
+            issue.resolved_at = payload.resolved_at
+            issue.closed_at = payload.closed_at
+            _replace_transitions(db, issue, payload)
+            db.commit()
+            return {"status": "updated", "issue_id": issue.id, "status_changed": status_changed}
+
         if payload.status == IssueStatus.RESOLVED and not issue.resolved_at:
             issue.resolved_at = payload.resolved_at or now
         if payload.status == IssueStatus.CLOSED and payload.resolved_at and not issue.resolved_at:
@@ -197,7 +207,6 @@ def upsert_issue(
         if payload.status == IssueStatus.CLOSED and not issue.closed_at:
             issue.closed_at = payload.closed_at or now
 
-        status_changed = old_status != payload.status
         if status_changed:
             for from_status, to_status, transitioned_at in _update_transitions(old_status, payload, now):
                 db.add(
@@ -231,16 +240,19 @@ def upsert_issue(
     db.add(issue)
     db.flush()
 
-    for from_status, to_status, transitioned_at in _initial_lifecycle(payload, now):
-        db.add(
-            IssueTransition(
-                issue_id=issue.id,
-                from_status=from_status,
-                to_status=to_status,
-                transitioned_at=transitioned_at,
-                actor=payload.actor,
+    if payload.history:
+        _replace_transitions(db, issue, payload)
+    else:
+        for from_status, to_status, transitioned_at in _initial_lifecycle(payload, now):
+            db.add(
+                IssueTransition(
+                    issue_id=issue.id,
+                    from_status=from_status,
+                    to_status=to_status,
+                    transitioned_at=transitioned_at,
+                    actor=payload.actor,
+                )
             )
-        )
     db.commit()
 
     return {"status": "created", "issue_id": issue.id, "status_changed": True}
@@ -255,6 +267,44 @@ def _apply_source_context(issue: Issue, payload: IssueIngestPayload) -> None:
     issue.raw_status = payload.raw_status
     issue.source_url = payload.source_url
     issue.labels = payload.labels
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite devolve datetimes sem fuso; tudo é gravado em UTC
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _replace_transitions(db: Session, issue: Issue, payload: IssueIngestPayload) -> None:
+    """Troca as transições gravadas pelo histórico da ferramenta; não reescreve se nada mudou."""
+    wanted = []
+    previous = None
+    for entry in payload.history or []:
+        wanted.append((previous, entry.status, _as_utc(entry.at), (entry.actor or payload.actor)[:100]))
+        previous = entry.status
+
+    existing = (
+        db.query(IssueTransition)
+        .filter(IssueTransition.issue_id == issue.id)
+        .all()
+    )
+    current = [(t.from_status, t.to_status, _as_utc(t.transitioned_at), t.actor) for t in existing]
+    # Transições no mesmo instante (ex.: Resolved e Closed juntos) não têm ordem garantida no banco
+    key = lambda t: (t[2], str(t[0]), str(t[1]), t[3])  # noqa: E731
+    if sorted(current, key=key) == sorted(wanted, key=key):
+        return
+    for transition in existing:
+        db.delete(transition)
+    db.flush()
+    for from_status, to_status, transitioned_at, actor in wanted:
+        db.add(
+            IssueTransition(
+                issue_id=issue.id,
+                from_status=from_status,
+                to_status=to_status,
+                transitioned_at=transitioned_at,
+                actor=actor,
+            )
+        )
 
 
 def _update_transitions(

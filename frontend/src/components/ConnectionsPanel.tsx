@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { ConnectorInfo, SavedConnection } from "@/types/api";
+import { describeSync } from "@/lib/sync";
 import { deleteConnection, fetchConnections, fetchConnectors, syncConnection } from "@/lib/api";
 import { ConnectionEditor, EditorResult } from "./ConnectionEditor";
 
@@ -44,7 +45,10 @@ function LastSync({ connection }: { connection: SavedConnection }) {
     );
   }
   return (
-    <p className="flex items-center gap-1.5 text-[11px] text-slate-400" title={new Date(last.at).toLocaleString()}>
+    <p
+      className="flex items-center gap-1.5 text-[11px] text-slate-400"
+      title={`${new Date(last.at).toLocaleString()}${last.message ? ` - ${last.message}` : ""}`}
+    >
       <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
       Synced {timeAgo(last.at)} · {last.total} tickets ({last.created} new, {last.updated} updated)
     </p>
@@ -103,10 +107,7 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
     setNotice(null);
     try {
       const result = await syncConnection(connection.id);
-      setNotice({
-        tone: "ok",
-        message: `Synced ${result.synced_total} tickets from "${connection.name}" (${result.created} new, ${result.updated} updated).`,
-      });
+      setNotice({ tone: "ok", message: describeSync(connection.name, result) });
       onSyncComplete();
     } catch (err) {
       setNotice({
