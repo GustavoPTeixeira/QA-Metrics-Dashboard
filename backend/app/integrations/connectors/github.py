@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -88,10 +88,9 @@ class GitHubConnector(Connector):
         event = headers.get("x-github-event")
         if event == "ping":
             return "ping"
-        # Só eventos de issue; "deleted" fica para quando decidirmos o que fazer com tickets removidos
-        if event != "issues" or payload.get("action") == "deleted":
+        if event != "issues":
             return "ignore"
-        return "ticket"
+        return "delete" if payload.get("action") == "deleted" else "ticket"
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         action = payload.get("action", "opened")
@@ -143,6 +142,7 @@ class GitHubConnector(Connector):
         max_results: int,
         transport: httpx.BaseTransport | None = None,
         history: bool = False,
+        updated_since: datetime | None = None,
     ) -> list[RawTicket]:
         repo = config.repo_full_name.strip().strip("/")
         headers = {"Accept": "application/vnd.github+json"}
@@ -150,7 +150,7 @@ class GitHubConnector(Connector):
             headers["Authorization"] = f"Bearer {config.token.strip()}"
 
         with http_client(transport, headers=headers) as client:
-            items = self._issues(client, repo, max_results)
+            items = self._issues(client, repo, max_results, updated_since)
             events = self._state_events(client, repo) if history else None
 
         repository = {"name": repo.split("/")[-1], "full_name": repo}
@@ -162,15 +162,18 @@ class GitHubConnector(Connector):
             tickets.append(ticket)
         return tickets
 
-    def _issues(self, client: httpx.Client, repo: str, max_results: int) -> list[dict]:
+    def _issues(
+        self, client: httpx.Client, repo: str, max_results: int, updated_since: datetime | None = None
+    ) -> list[dict]:
         # A listagem mistura pull requests: pagina até juntar max_results issues de verdade
         items: list[dict] = []
         page = 1
+        params: dict[str, Any] = {"state": "all", "sort": "created", "direction": "desc", "per_page": PAGE_SIZE}
+        if updated_since:
+            # "since" do GitHub: só issues alteradas a partir dessa data
+            params["since"] = updated_since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         while len(items) < max_results:
-            res = client.get(
-                f"https://api.github.com/repos/{repo}/issues",
-                params={"state": "all", "sort": "created", "direction": "desc", "per_page": PAGE_SIZE, "page": page},
-            )
+            res = client.get(f"https://api.github.com/repos/{repo}/issues", params={**params, "page": page})
             check_response(res, "GitHub")
             batch = res.json()
             items.extend(item for item in batch if "pull_request" not in item)

@@ -146,6 +146,8 @@ def get_dashboard_issues(
                 "source_url": issue.source_url,
                 "labels": issue.labels or [],
                 "created_at": issue.created_at.isoformat(),
+                # Apagado na ferramenta ou fora do filtro da conexão: continua visível, fora das métricas
+                "removed_at_source": issue.removed_at_source_at is not None,
             }
         )
     return result

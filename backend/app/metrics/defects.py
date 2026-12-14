@@ -1,13 +1,15 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.db.models import Issue, IssueTransition
 from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
 
-# Métricas de defeito consideram só bugs; stories/tasks sincronizadas ficam de fora
-IS_BUG = Issue.issue_type == IssueType.BUG.value
+# Métricas de defeito consideram só bugs (stories/tasks sincronizadas ficam de fora)
+# que ainda existem na ferramenta de origem
+COUNTED_DEFECT = and_(Issue.issue_type == IssueType.BUG.value, Issue.removed_at_source_at.is_(None))
 
 
 @dataclass(frozen=True)
@@ -40,7 +42,7 @@ def calculate_reopen_rate(
         session.query(IssueTransition)
         .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
-            IS_BUG,
+            COUNTED_DEFECT,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -103,7 +105,7 @@ def calculate_mttr_and_sla(
         session.query(IssueTransition)
         .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
-            IS_BUG,
+            COUNTED_DEFECT,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -216,7 +218,7 @@ def calculate_escape_rate(
     window_start = as_of - timedelta(days=window_days)
     issues = (
         session.query(Issue)
-        .filter(IS_BUG, Issue.created_at >= window_start, Issue.created_at <= as_of)
+        .filter(COUNTED_DEFECT, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
     total_defects = len(issues)
@@ -242,7 +244,7 @@ def calculate_open_defect_age(
     # "Em aberto" = ainda não resolvido: inclui tickets já em andamento
     open_issues = (
         session.query(Issue)
-        .filter(IS_BUG, Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
+        .filter(COUNTED_DEFECT, Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
         .all()
     )
     total_open = len(open_issues)
@@ -265,7 +267,7 @@ def count_open_s1_production_defects(session: Session) -> int:
     return (
         session.query(Issue)
         .filter(
-            IS_BUG,
+            COUNTED_DEFECT,
             Issue.severity == Severity.CRITICAL,
             Issue.found_in == FoundIn.PROD,
             Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]),

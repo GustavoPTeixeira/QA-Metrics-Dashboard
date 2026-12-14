@@ -75,6 +75,8 @@ class Connector(ABC):
     label: ClassVar[str]
     config_model: ClassVar[type[BaseModel]]
     supports_webhooks: ClassVar[bool] = False
+    # O histórico vem junto na mesma busca (barato): o sync incremental também traz
+    history_on_incremental: ClassVar[bool] = False
 
     @abstractmethod
     def default_mapping(self) -> ConnectorMapping:
@@ -88,10 +90,12 @@ class Connector(ABC):
         max_results: int,
         transport: httpx.BaseTransport | None = None,
         history: bool = False,
+        updated_since: datetime | None = None,
     ) -> list[RawTicket]:
         """
         Busca até `max_results` tickets, os mais recentes primeiro, paginando o que for preciso.
         `history=True` traz também o histórico de status (sync); o preview não precisa.
+        `updated_since` limita aos tickets alterados desde então (sync incremental).
         `transport` permite testar sem rede.
         """
 
@@ -106,7 +110,10 @@ class Connector(ABC):
         return False
 
     def webhook_action(self, headers: Mapping[str, str], payload: dict[str, Any]) -> str:
-        """"ticket" para gravar, "ping" para o teste de configuração, "ignore" para o resto."""
+        """
+        "ticket" para gravar, "delete" quando o ticket foi apagado na ferramenta,
+        "ping" para o teste de configuração, "ignore" para o resto.
+        """
         return "ticket"
 
 

@@ -220,7 +220,7 @@ def test_jira_webhook_signature_and_event_filter(client, monkeypatch):
     issue = {"key": "SHOP-9", "fields": {"summary": "Broken cart", "status": {"name": "In Progress"},
                                          "issuetype": {"name": "Bug"}, "priority": {"name": "High"}}}
     assert post({"webhookEvent": "jira:issue_updated", "issue": issue}).json()["status"] == "created"
-    assert post({"webhookEvent": "jira:issue_deleted", "issue": issue}).json() == {"status": "ignore"}
+    assert post({"webhookEvent": "jira:issue_deleted", "issue": issue}).json()["status"] == "removed"
     assert post({"webhookEvent": "comment_created", "comment": {}}).json() == {"status": "ignore"}
 
 

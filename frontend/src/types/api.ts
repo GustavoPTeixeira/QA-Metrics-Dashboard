@@ -73,6 +73,8 @@ export interface BoardTicket {
   source_url: string | null;
   labels: string[];
   created_at: string;
+  // Apagado na ferramenta ou fora do filtro da conexão: continua visível, fora das métricas
+  removed_at_source: boolean;
 }
 export type CanonicalStatus = "Open" | "In Progress" | "Resolved" | "Closed";
 
@@ -160,6 +162,8 @@ export interface SavedConnection {
   created_at: string;
   updated_at: string;
   ticket_count: number;
+  // Tickets apagados na ferramenta ou fora do filtro da conexão
+  removed_count: number;
   last_sync: {
     at: string;
     status: "ok" | "error";
@@ -169,7 +173,14 @@ export interface SavedConnection {
     updated: number | null;
     // Tickets que vieram com o histórico real de status
     with_history: number | null;
+    // "full": tudo, com histórico e checagem de removidos; "incremental": só o que mudou
+    kind: "full" | "incremental" | null;
+    // Marcados como removidos neste sync; null quando a checagem não rodou
+    removed: number | null;
   } | null;
+  schedule: ConnectionSchedule;
+  // O mapping ou o filtro mudou: o próximo sync é completo
+  needs_full_sync: boolean;
   // Sync em segundo plano: a tela acompanha até virar false
   sync_running: boolean;
   sync_started_at: string | null;
@@ -177,6 +188,14 @@ export interface SavedConnection {
 }
 
 export type LastSync = NonNullable<SavedConnection["last_sync"]>;
+
+export interface ConnectionSchedule {
+  // 0 = sync automático desligado para esta conexão
+  interval_minutes: number;
+  // false: SYNC_SCHEDULER=0 no servidor, só sync manual
+  scheduler_enabled: boolean;
+  next_run_at: string | null;
+}
 
 export interface ConnectionWebhook {
   supported: boolean;

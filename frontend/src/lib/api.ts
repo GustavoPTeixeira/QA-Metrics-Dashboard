@@ -127,6 +127,7 @@ export function createConnection(body: {
   provider: string;
   config: Record<string, string | null>;
   mapping?: ConnectionMapping;
+  sync_interval_minutes?: number;
 }) {
   return backendRequest<SavedConnection>("connections", { method: "POST", body });
 }
@@ -134,7 +135,12 @@ export function createConnection(body: {
 // Credencial vazia mantém a salva
 export function updateConnection(
   id: string,
-  body: { name?: string; config?: Record<string, string | null>; mapping?: ConnectionMapping }
+  body: {
+    name?: string;
+    config?: Record<string, string | null>;
+    mapping?: ConnectionMapping;
+    sync_interval_minutes?: number;
+  }
 ) {
   return backendRequest<SavedConnection>(`connections/${id}`, { method: "PATCH", body });
 }
@@ -148,8 +154,9 @@ export function previewConnection(id: string, body: Partial<ConnectorRequest>) {
 }
 
 // Começa o sync em segundo plano; o resultado aparece em last_sync quando sync_running volta a false
-export function syncConnection(id: string) {
-  return backendRequest<ConnectionSyncStart>(`connections/${id}/sync`, { method: "POST", body: {} });
+// full: busca tudo de novo, com histórico e checagem de tickets removidos na ferramenta
+export function syncConnection(id: string, full = false) {
+  return backendRequest<ConnectionSyncStart>(`connections/${id}/sync`, { method: "POST", body: { full } });
 }
 
 // O segredo só vem nesta resposta

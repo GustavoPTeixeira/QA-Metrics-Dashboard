@@ -96,6 +96,7 @@ class TrelloConnector(Connector):
         max_results: int,
         transport: httpx.BaseTransport | None = None,
         history: bool = False,
+        updated_since: datetime | None = None,
     ) -> list[RawTicket]:
         board_id = board_id_from(config.board)
         # Credenciais no header (não na query string), para não vazarem em URLs de erro/log
@@ -136,6 +137,12 @@ class TrelloConnector(Connector):
         def list_status(list_id: str) -> IssueStatus:
             return mapping.lookup_status(list_names.get(list_id)) or mapping.default_status
 
+        if updated_since:
+            # A API devolve o board inteiro; o incremental fica com os cards com atividade desde então
+            cards = [
+                c for c in cards
+                if (parse_iso_datetime(c.get("dateLastActivity")) or updated_since) >= updated_since
+            ]
         cards = sorted(cards, key=lambda c: c.get("dateLastActivity") or "", reverse=True)[:max_results]
         tickets = []
         for card in cards:

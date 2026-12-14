@@ -16,7 +16,7 @@ from app.api.connectors import (
 )
 from app.api.deps import get_db
 from app.api.ingest import verify_api_key
-from app.db.models import Connection, utcnow
+from app.db.models import Connection, Issue, utcnow
 from app.integrations.alerts import dispatch_slack_alert, evaluate_governance_alerts
 from app.integrations.connectors import (
     normalize,
@@ -70,12 +70,26 @@ def _handle_connection_webhook(db: Session, connection_id: str, headers: Any, bo
 
     conn.last_webhook_at = utcnow()
     action = connector.webhook_action(headers, payload)
+    if action == "delete":
+        return _mark_removed_at_source(db, connector.parse_webhook(payload).external_key)
     if action != "ticket":
         db.commit()
         return {"status": action}
 
     mapping = build_mapping(connector, conn.mapping)
     return process_ticket(normalize(connector.parse_webhook(payload), mapping), db, connection_id=conn.id)
+
+
+def _mark_removed_at_source(db: Session, external_key: str) -> dict[str, Any]:
+    """Apagado na ferramenta: o ticket fica visível, mas sai das métricas."""
+    issue = db.query(Issue).filter(Issue.external_key == external_key).one_or_none()
+    if issue is None:
+        db.commit()
+        return {"status": "ignore"}
+    if issue.removed_at_source_at is None:
+        issue.removed_at_source_at = utcnow()
+    db.commit()
+    return {"status": "removed", "external_key": external_key}
 
 
 class JiraSyncRequest(BaseModel):

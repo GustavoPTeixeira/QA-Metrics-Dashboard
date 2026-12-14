@@ -10,7 +10,7 @@ import {
   ConnectorPreview,
   SavedConnection,
 } from "@/types/api";
-import { Notice } from "@/lib/sync";
+import { Notice, SYNC_INTERVALS, intervalLabel } from "@/lib/sync";
 import {
   createConnection,
   previewConnection,
@@ -50,6 +50,7 @@ function errorMessage(err: unknown, fallback: string): string {
 export function ConnectionEditor({ connectors, existing, onDone, onCancel }: ConnectionEditorProps) {
   const [provider, setProvider] = useState(existing?.provider ?? connectors[0]?.provider);
   const [name, setName] = useState(existing?.name ?? "");
+  const [syncInterval, setSyncInterval] = useState(existing?.schedule.interval_minutes ?? 30);
 
   // Por ferramenta, para não perder o que foi digitado ao trocar de aba
   const [configs, setConfigs] = useState<Record<string, Record<string, string>>>(() =>
@@ -118,15 +119,16 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
     const finalName = name.trim() || connector.label;
     try {
       if (existing) {
-        await updateConnection(existing.id, {
+        const updated = await updateConnection(existing.id, {
           name: finalName,
           config: configBody(),
           mapping: mappingBody(),
+          sync_interval_minutes: syncInterval,
         });
         onDone({
           tone: "ok",
-          message: pendingChanges
-            ? `Saved "${finalName}". Sync it to apply the new mapping to tickets already imported.`
+          message: updated.needs_full_sync
+            ? `Saved "${finalName}". The next sync fetches every ticket again so the change applies to all of them; run "Sync now" to apply it right away.`
             : `Saved "${finalName}".`,
         });
         return;
@@ -137,6 +139,7 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
         provider,
         config: configBody(),
         mapping: mappingBody(),
+        sync_interval_minutes: syncInterval,
       });
       // Primeira importação em segundo plano; o painel acompanha e mostra o resultado quando terminar
       try {
@@ -163,6 +166,11 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
 
   const bugCount = preview?.types.Bug ?? 0;
   const nameId = `connection-name-${existing?.id ?? "new"}`;
+  const intervalId = `connection-interval-${existing?.id ?? "new"}`;
+  // Intervalo definido pela API fora das opções da tela continua selecionável
+  const intervalOptions = SYNC_INTERVALS.some((i) => i.minutes === syncInterval)
+    ? SYNC_INTERVALS
+    : [...SYNC_INTERVALS, { minutes: syncInterval, label: intervalLabel(syncInterval) }];
 
   return (
     <form
@@ -225,6 +233,23 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
             onChange={(e) => setName(e.target.value)}
             className={INPUT_CLASS}
           />
+        </div>
+        <div className="space-y-1">
+          <label htmlFor={intervalId} className="block text-[11px] font-medium text-slate-400">
+            Automatic sync
+          </label>
+          <select
+            id={intervalId}
+            value={syncInterval}
+            onChange={(e) => setSyncInterval(Number(e.target.value))}
+            className={INPUT_CLASS}
+          >
+            {intervalOptions.map((option) => (
+              <option key={option.minutes} value={option.minutes}>
+                {option.label}
+              </option>
+            ))}
+          </select>
         </div>
         {Object.entries(connector.config_schema.properties).map(([field, schema]) => {
           const id = `connection-${existing?.id ?? "new"}-${provider}-${field}`;

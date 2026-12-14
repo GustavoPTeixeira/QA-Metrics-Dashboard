@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -78,9 +78,11 @@ class AzureDevOpsConnector(Connector):
         return basic_auth_password_matches(secret, headers.get("authorization"))
 
     def webhook_action(self, headers, payload: dict[str, Any]) -> str:
-        if payload.get("eventType") in ("workitem.created", "workitem.updated", "workitem.restored"):
+        event = payload.get("eventType")
+        # "restored" volta da lixeira: grava de novo e tira a marca de removido
+        if event in ("workitem.created", "workitem.updated", "workitem.restored"):
             return "ticket"
-        return "ignore"
+        return "delete" if event == "workitem.deleted" else "ignore"
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         resource = payload.get("resource", payload)
@@ -139,22 +141,29 @@ class AzureDevOpsConnector(Connector):
         max_results: int,
         transport: httpx.BaseTransport | None = None,
         history: bool = False,
+        updated_since: datetime | None = None,
     ) -> list[RawTicket]:
         org = config.org_url.strip().rstrip("/")
         project = config.project.strip()
         project_path = quote(project, safe="")
         # Aspas simples escapadas: o nome do projeto entra dentro de uma string WIQL
+        changed = ""
+        if updated_since:
+            since = updated_since.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = f"AND [System.ChangedDate] >= '{since}' "
         wiql = {
             "query": (
                 "SELECT [System.Id] FROM WorkItems "
                 f"WHERE [System.TeamProject] = '{project.replace(chr(39), chr(39) * 2)}' "
+                f"{changed}"
                 "ORDER BY [System.CreatedDate] DESC"
             )
         }
         with http_client(transport, auth=("", config.pat.strip())) as client:
             wiql_res = client.post(
                 f"{org}/{project_path}/_apis/wit/wiql",
-                params={"$top": max_results, "api-version": "7.1"},
+                # timePrecision: compara a hora, não só o dia, no filtro de ChangedDate
+                params={"$top": max_results, "timePrecision": "true", "api-version": "7.1"},
                 json=wiql,
             )
             check_response(wiql_res, "Azure DevOps")

@@ -20,6 +20,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # Revisões que um banco criado por create_all pode ter, da mais nova para a mais antiga
 _LEGACY_FINGERPRINTS = [
+    ("d5a9b3c7e2f1", lambda tables, cols: "removed_at_source_at" in cols["issues"]),
     ("c4f8e1a2d3b5", lambda tables, cols: "webhook_secret_encrypted" in cols.get("connections", set())),
     ("b7e4d2a9c1f0", lambda tables, cols: "connections" in tables),
     ("a1f3c9e2b7d4", lambda tables, cols: "provider" in cols["issues"]),

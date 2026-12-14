@@ -15,7 +15,7 @@ from app.security import _fernet, decrypt_json
 # Mesma API falsa do Trello e mesmo client dos testes de conectores
 from test_connectors import API_HEADERS, TRELLO_CONFIG, TRELLO_TOKEN, client, trello_api  # noqa: F401
 
-HEAD = "c4f8e1a2d3b5"
+HEAD = "d5a9b3c7e2f1"
 
 
 @pytest.fixture(autouse=True)
@@ -163,8 +163,11 @@ def test_sync_uses_saved_mapping_links_tickets_and_records_status(client):
     # Com fuso: o navegador calcula "há 5 min" a partir disso
     assert last["at"].endswith("+00:00")
 
-    last = _sync(client, conn["id"], max_results=500).json()["last_sync"]
-    assert (last["created"], last["updated"]) == (0, 4)
+    assert last["kind"] == "full"
+
+    # "Full resync": busca tudo de novo mesmo com um sync recente
+    last = _sync(client, conn["id"], max_results=500, full=True).json()["last_sync"]
+    assert (last["created"], last["updated"]) == (0, 4) and last["kind"] == "full"
 
     with client.session_factory() as session:
         issues = session.query(Issue).all()

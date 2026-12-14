@@ -3,6 +3,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, String, Text, Integer, UniqueConstraint
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -50,6 +51,18 @@ class Connection(Base):
     last_sync_with_history: Mapped[int | None] = mapped_column(Integer)
     # Preenchido enquanto um sync roda em segundo plano
     sync_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # "full" (tudo, com histórico e checagem de removidos) ou "incremental" (só o que mudou)
+    last_sync_kind: Mapped[str | None] = mapped_column(String(20))
+    # Tickets marcados como removidos na ferramenta pelo último sync completo
+    last_sync_removed: Mapped[int | None] = mapped_column(Integer)
+
+    # Sync automático: intervalo em minutos (0 = desligado)
+    sync_interval_minutes: Mapped[int] = mapped_column(Integer, default=30, server_default="30")
+    # Início do último sync que deu certo: o incremental busca o que mudou desde então
+    sync_cursor_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_full_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Mapping mudou: o próximo sync precisa ser completo para reaplicar em todos os tickets
+    needs_full_sync: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
 
     # Segredo do webhook desta conexão (cifrado): valida a assinatura de cada chamada da ferramenta
     webhook_secret_encrypted: Mapped[str | None] = mapped_column(Text)
@@ -87,6 +100,8 @@ class Issue(Base):
     connection_id: Mapped[str | None] = mapped_column(
         ForeignKey("connections.id", ondelete="SET NULL"), index=True
     )
+    # Apagado na ferramenta ou fora do filtro da conexão: continua visível, mas sai das métricas
+    removed_at_source_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 class IssueTransition(Base):
     __tablename__ = "issue_transitions"

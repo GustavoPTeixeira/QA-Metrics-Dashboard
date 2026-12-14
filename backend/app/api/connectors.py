@@ -110,10 +110,11 @@ def fetch_tickets(
     mapping: ConnectorMapping,
     max_results: int,
     history: bool = False,
+    updated_since: datetime | None = None,
 ) -> list[RawTicket]:
     """Busca na ferramenta; qualquer falha vira ConnectorError com mensagem segura para exibir."""
     try:
-        return connector.fetch(config, mapping, max_results, history=history)
+        return connector.fetch(config, mapping, max_results, history=history, updated_since=updated_since)
     except httpx.HTTPError as exc:
         raise ConnectorError(f"Could not reach {connector.label}: {exc}") from exc
 
@@ -135,10 +136,15 @@ def sync_tickets(
     mapping: ConnectorMapping,
     db: Session,
     connection_id: str | None = None,
+    seen_keys: set[str] | None = None,
 ) -> dict[str, Any]:
+    """`seen_keys`, se vier, recebe as chaves gravadas (para achar os tickets que sumiram da ferramenta)."""
     created = updated = 0
     for raw in raw_tickets:
-        res = process_ticket(normalize(raw, mapping), db, connection_id, bulk=True)
+        ticket = normalize(raw, mapping)
+        if seen_keys is not None:
+            seen_keys.add(ticket.external_key)
+        res = process_ticket(ticket, db, connection_id, bulk=True)
         if res["status"] == "created":
             created += 1
         else:

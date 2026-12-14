@@ -1,4 +1,6 @@
-from datetime import datetime
+import math
+import re
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -48,6 +50,8 @@ class JiraConnector(Connector):
     label = "Jira Cloud"
     config_model = JiraConfig
     supports_webhooks = True
+    # O changelog vem na própria busca
+    history_on_incremental = True
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(
@@ -96,9 +100,11 @@ class JiraConnector(Connector):
 
     def webhook_action(self, headers, payload: dict[str, Any]) -> str:
         event = payload.get("webhookEvent")
-        if event in ("jira:issue_created", "jira:issue_updated") and payload.get("issue"):
+        if not payload.get("issue"):
+            return "ignore"
+        if event in ("jira:issue_created", "jira:issue_updated"):
             return "ticket"
-        return "ignore"
+        return "delete" if event == "jira:issue_deleted" else "ignore"
 
     def parse_webhook(self, payload: dict[str, Any]) -> RawTicket:
         issue = payload.get("issue", payload)
@@ -144,6 +150,7 @@ class JiraConnector(Connector):
         max_results: int,
         transport: httpx.BaseTransport | None = None,
         history: bool = False,
+        updated_since: datetime | None = None,
     ) -> list[RawTicket]:
         raw_url = config.base_url.strip()
         if not raw_url.startswith(("http://", "https://")):
@@ -154,8 +161,11 @@ class JiraConnector(Connector):
 
         # Campos customizados usados pelo mapping (ex.: severidade em customfield_10042)
         fields = BASE_FIELDS + sorted(mapping.referenced_fields() - set(BASE_FIELDS))
+        jql = config.jql or f'project = "{project_key}" ORDER BY created DESC'
+        if updated_since:
+            jql = with_updated_since(jql, updated_since)
         params: dict[str, Any] = {
-            "jql": config.jql or f'project = "{project_key}" ORDER BY created DESC',
+            "jql": jql,
             "maxResults": min(max_results, PAGE_SIZE),
             "fields": ",".join(fields),
         }
@@ -267,6 +277,20 @@ class JiraConnector(Connector):
         history = [change(ticket.created_at, initial, ticket.actor)]
         history += [change(when, to_name, actor) for when, _, to_name, actor in changes]
         return history
+
+
+def with_updated_since(jql: str, since: datetime) -> str:
+    """
+    Restringe a JQL aos tickets alterados desde `since`. Usa minutos relativos ("-45m"):
+    datas absolutas na JQL são lidas no fuso do usuário do Jira, que não sabemos qual é.
+    """
+    minutes = max(1, math.ceil((datetime.now(timezone.utc) - since).total_seconds() / 60))
+    clause = f'updated >= "-{minutes}m"'
+    order = re.search(r"\border\s+by\b", jql, flags=re.IGNORECASE)
+    where, order_by = (jql[: order.start()], jql[order.start():]) if order else (jql, "")
+    where = where.strip()
+    combined = f"({where}) AND {clause}" if where else clause
+    return f"{combined} {order_by.strip()}".strip()
 
 
 def _json(res: httpx.Response, base: str) -> Any:

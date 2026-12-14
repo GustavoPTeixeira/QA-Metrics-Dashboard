@@ -110,7 +110,7 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 
 ### M2 — Reliable sync
 
-Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete import) and the slice 3 fixes (background sync, connection webhooks) done — 116 backend tests passing.
+Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete import), the slice 3 fixes (background sync, connection webhooks) and the slice 3 features (scheduled sync, removed at source) done — 135 backend tests passing.
 
 | Item | Notes |
 |------|-------|
@@ -124,8 +124,9 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ No alert storm on import | A sync only pages Slack for P1s created in the last 24h or that changed since the last sync; webhooks unchanged. |
 | ✅ Background sync (fix) | Sync now answers at once and runs in the API process; the panel shows "Syncing..." and the result when it ends. One sync per connection at a time; runs cut by a restart show as interrupted. Needs a single API process (no `--workers`). |
 | ✅ Webhooks per connection (fix) | The old endpoints required `X-API-Key`, which GitHub and Jira webhooks can't send, and ignored the team mapping. Each connection now has its own URL, checked with the tool's own proof (HMAC signature for GitHub/Jira, Basic password for Azure DevOps) and mapped with the connection's mapping. Secret shown once, can be rotated or turned off; the panel shows the last call received. Trello webhooks not supported yet. Also fixed: Azure DevOps "work item updated" payloads lost the title (only changed fields were read). |
-| Scheduled automatic sync (feature — **awaiting decision**) | Proposal: every 30 min per connection, adjustable/off, incremental (changed since last sync), plus a "Full resync" button. |
-| Tickets removed at the source (feature — **awaiting decision**) | Today they stay on the board and in metrics forever. Proposal: mark "removed at source", keep visible, leave out of metrics. Webhook delete events are ignored until this is decided. |
+| ✅ Scheduled automatic sync (feature, approved) | Each connection syncs on its own interval (default 30 min; 15 min to once a day, or off), set in the connection form. Automatic runs fetch only what changed since the last sync (Jira JQL `updated`, GitHub `since`, Azure DevOps WIQL `ChangedDate`, Trello last activity), with a 10-minute overlap. A full run happens on the first sync, once a day, after the mapping or filter changes, and with the "Full resync" button. Incremental runs bring Jira history; for the other tools the daily full run replaces the transitions with the real history. At most 2 syncs run at once. `SYNC_SCHEDULER=0` turns it off server-wide. |
+| ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
+| Dashboard refresh after automatic syncs | The board and KPIs reload after a sync started from the screen, not after a scheduled one; they show the new data on the next page load or window change. |
 | Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
 | Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock,
   KeyRound,
   Loader2,
   Pencil,
@@ -13,7 +14,15 @@ import {
   Webhook,
 } from "lucide-react";
 import { ConnectorInfo, SavedConnection } from "@/types/api";
-import { Notice, describeSync, timeAgo } from "@/lib/sync";
+import {
+  Notice,
+  REMOVED_AT_SOURCE_HINT,
+  describeSync,
+  intervalLabel,
+  syncSummary,
+  timeAgo,
+  timeUntil,
+} from "@/lib/sync";
 import { deleteConnection, fetchConnections, fetchConnectors, syncConnection } from "@/lib/api";
 import { ConnectionEditor } from "./ConnectionEditor";
 import { ConnectionWebhook } from "./ConnectionWebhook";
@@ -61,7 +70,29 @@ function LastSync({ connection }: { connection: SavedConnection }) {
       title={`${new Date(last.at).toLocaleString()}${last.message ? ` - ${last.message}` : ""}`}
     >
       <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-      Synced {timeAgo(last.at)} · {last.total} tickets ({last.created} new, {last.updated} updated)
+      Synced {timeAgo(last.at)} · {syncSummary(last)}
+    </p>
+  );
+}
+
+function Schedule({ connection }: { connection: SavedConnection }) {
+  const { interval_minutes, scheduler_enabled, next_run_at } = connection.schedule;
+  let text: string;
+  if (!scheduler_enabled) {
+    text = "Automatic sync is turned off on this server";
+  } else if (!interval_minutes) {
+    text = "Automatic sync off";
+  } else {
+    text = `Auto sync: ${intervalLabel(interval_minutes).toLowerCase()}`;
+    if (next_run_at && !connection.sync_running) text += ` · next ${timeUntil(next_run_at)}`;
+  }
+  return (
+    <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+      <Clock className="w-3 h-3 shrink-0" />
+      {text}
+      {connection.needs_full_sync && (
+        <span className="text-slate-400"> · next sync is a full one (mapping or filter changed)</span>
+      )}
     </p>
   );
 }
@@ -146,10 +177,10 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
     onSyncComplete();
   };
 
-  const runSync = async (connection: SavedConnection) => {
+  const runSync = async (connection: SavedConnection, full = false) => {
     setNotice(null);
     try {
-      const { started, connection: updated } = await syncConnection(connection.id);
+      const { started, connection: updated } = await syncConnection(connection.id, full);
       watching.current.add(connection.id);
       replace(updated);
       if (!started) {
@@ -204,6 +235,14 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
                       <span className="text-[11px] text-slate-500">
                         {c.ticket_count} ticket{c.ticket_count === 1 ? "" : "s"} on the board
                       </span>
+                      {c.removed_count > 0 && (
+                        <span
+                          title={REMOVED_AT_SOURCE_HINT}
+                          className="text-[11px] px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-300"
+                        >
+                          {c.removed_count} removed at source
+                        </span>
+                      )}
                       {c.webhook.enabled && (
                         <span className="text-[11px] px-2 py-0.5 rounded border border-indigo-500/30 bg-indigo-500/10 text-indigo-300">
                           Webhook on
@@ -211,6 +250,7 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
                       )}
                     </div>
                     <LastSync connection={c} />
+                    <Schedule connection={c} />
                   </div>
 
                   {confirmDelete === c.id ? (
@@ -245,6 +285,15 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
                           <RefreshCw className="w-3.5 h-3.5" />
                         )}
                         {c.sync_running ? "Syncing..." : "Sync now"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runSync(c, true)}
+                        disabled={c.sync_running || !c.credentials_ok}
+                        title="Fetch every ticket again with its status history and check for tickets removed in the tool"
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 transition-colors disabled:opacity-50"
+                      >
+                        Full resync
                       </button>
                       <button
                         type="button"

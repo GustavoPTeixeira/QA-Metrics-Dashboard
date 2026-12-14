@@ -107,7 +107,7 @@ A API do backend fornece contratos tipados e documentados automaticamente pelo S
 | `GET` `POST` | `/api/connections` | Conexões salvas (credenciais cifradas, nunca devolvidas) | `X-API-Key` |
 | `GET` `PATCH` `DELETE` | `/api/connections/{id}` | Detalhe, edição (credencial vazia mantém a salva) e remoção | `X-API-Key` |
 | `POST` | `/api/connections/{id}/preview` | Preview com as credenciais salvas e mudanças ainda não salvas | `X-API-Key` |
-| `POST` | `/api/connections/{id}/sync` | Começa o sync em segundo plano (`202`); o resultado aparece em `last_sync` | `X-API-Key` |
+| `POST` | `/api/connections/{id}/sync` | Começa o sync em segundo plano (`202`); o resultado aparece em `last_sync`. `{"full": true}` busca tudo de novo | `X-API-Key` |
 | `POST` `DELETE` | `/api/connections/{id}/webhook` | Liga o webhook da conexão (o segredo só aparece nesta resposta) ou desliga | `X-API-Key` |
 | `POST` | `/api/webhooks/connections/{id}` | Webhook de uma conexão salva: assinatura do GitHub/Jira ou senha Basic do Azure DevOps, com o mapping do time | Segredo da conexão |
 | `POST` | `/api/ingest/test-run` | Ingestão idempotente de relatórios de testes de CI/CD | `X-API-Key` |
@@ -142,6 +142,8 @@ docker compose up --build
 - **API & Swagger Docs:** `http://localhost:8000/docs`
 
 Os syncs rodam em segundo plano dentro do processo da API: rode o backend com um processo só (o padrão do Docker e do `uvicorn`), sem `--workers`. Se o servidor reiniciar no meio de um sync, a conexão mostra o sync como interrompido.
+
+Cada conexão sincroniza sozinha no intervalo escolhido (padrão: 30 min; pode ser desligado). O sync automático busca só o que mudou desde o último; uma vez por dia, depois de mudar o mapping ou o filtro, e no botão "Full resync", busca tudo de novo. O sync completo marca como **removidos na origem** os tickets apagados na ferramenta ou que saíram do filtro da conexão: eles continuam no board, mas saem das métricas.
 
 O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. Dados de demonstração só são carregados num banco vazio (`SEED_DEMO_DATA=0` para começar vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
 
@@ -190,6 +192,7 @@ Acesse o dashboard em: `http://localhost:3000`
 | `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas |
 | `BACKEND_URL` | frontend (servidor) | `NEXT_PUBLIC_API_URL` | URL da API vista pelo servidor do Next (no Docker: `http://backend:8000`) |
 | `SYNC_MAX_TICKETS` | backend | `5000` | Máximo de tickets por sync de uma conexão |
+| `SYNC_SCHEDULER` | backend | `1` | `0` desliga o sync automático no servidor inteiro (o "Sync now" continua) |
 | `CONNECTOR_ALLOWED_HOSTS` | backend | — | Servidores internos que os conectores podem acessar (hosts, IPs ou CIDR, separados por vírgula). Endereços privados e locais são recusados por padrão |
 | `SEED_DEMO_DATA` | Docker | `1` | Carrega dados de demonstração quando o banco está vazio |
 

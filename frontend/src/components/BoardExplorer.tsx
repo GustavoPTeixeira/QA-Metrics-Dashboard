@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Cable, Kanban } from "lucide-react";
 import { BoardTicket } from "@/types/api";
+import { REMOVED_AT_SOURCE_HINT } from "@/lib/sync";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 
 interface BoardExplorerProps {
@@ -79,7 +80,10 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
           </thead>
           <tbody className="divide-y divide-slate-800/60">
             {tickets.map((t) => (
-              <tr key={t.id} className="hover:bg-slate-800/30 transition-colors">
+              <tr
+                key={t.id}
+                className={`hover:bg-slate-800/30 transition-colors ${t.removed_at_source ? "opacity-60" : ""}`}
+              >
                 <td className="py-3 pr-4">
                   <span
                     className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded border ${
@@ -114,6 +118,14 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     {t.issue_type}
                     {t.assignee ? ` · ${t.assignee}` : " · Unassigned"}
+                    {t.removed_at_source && (
+                      <span
+                        title={REMOVED_AT_SOURCE_HINT}
+                        className="ml-2 inline-block px-1.5 py-px rounded border border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      >
+                        Removed at source
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td className="py-3 px-3 text-xs text-slate-300">
