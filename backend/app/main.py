@@ -1,3 +1,5 @@
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.metrics import router as metrics_router
@@ -10,10 +12,17 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Configuração de CORS para permitir requisições do Frontend
+# Configuração de CORS para permitir requisições do Frontend.
+# "*" junto com allow_credentials liberaria qualquer site a chamar a API com credenciais,
+# então as origens vêm de CORS_ORIGINS (lista separada por vírgula).
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
+    if o.strip()
+]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

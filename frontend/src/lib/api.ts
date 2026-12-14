@@ -5,7 +5,7 @@ import {
   QuarantineCandidate,
 } from "@/types/api";
 
-const API_BASE_URL =
+export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 export async function checkApiHealth(): Promise<boolean> {

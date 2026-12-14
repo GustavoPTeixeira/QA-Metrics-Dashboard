@@ -178,3 +178,8 @@ def test_ingest_unauthorized(ingest_client):
     res = ingest_client.post("/api/ingest/test-run", json={}, headers={"X-API-Key": "wrong-key"})
     assert res.status_code == 401
 
+
+
+def test_window_days_out_of_range_is_rejected(ingest_client):
+    assert ingest_client.get("/api/metrics/kpis?window_days=0").status_code == 422
+    assert ingest_client.get("/api/metrics/kpis?window_days=-30").status_code == 422

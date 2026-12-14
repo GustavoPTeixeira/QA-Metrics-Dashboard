@@ -70,6 +70,8 @@ export function Header({
                 <button
                   key={days}
                   onClick={() => onWindowChange(days)}
+                  aria-pressed={active}
+                  aria-label={`Show last ${days} days`}
                   className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors ${
                     active
                       ? "bg-indigo-600 text-white shadow-sm"
@@ -86,6 +88,7 @@ export function Header({
             onClick={onRefresh}
             disabled={isLoading}
             title="Refresh metrics"
+            aria-label="Refresh metrics"
             className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors disabled:opacity-50"
           >
             <RefreshCw

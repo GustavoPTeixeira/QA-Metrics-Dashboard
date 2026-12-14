@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.db.models import Issue, IssueTransition
-from app.domain.enums import IssueStatus, Severity
 from app.domain.enums import FoundIn, IssueStatus, Severity
 
 
@@ -230,7 +229,12 @@ def calculate_open_defect_age(
     if as_of is None:
         as_of = datetime.now(timezone.utc)
     as_of = to_utc(as_of)
-    open_issues = session.query(Issue).filter(Issue.status == IssueStatus.OPEN).all()
+    # "Em aberto" = ainda não resolvido: inclui tickets já em andamento
+    open_issues = (
+        session.query(Issue)
+        .filter(Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
+        .all()
+    )
     total_open = len(open_issues)
     ages_by_severity: dict[Severity, list[float]] = {s: [] for s in Severity}
     for issue in open_issues:

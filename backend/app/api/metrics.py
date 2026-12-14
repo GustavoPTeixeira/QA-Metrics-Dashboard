@@ -22,7 +22,7 @@ router = APIRouter(prefix="/metrics", tags=["Metrics"])
 
 @router.get("/kpis")
 def get_dashboard_kpis(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     reopen = calculate_reopen_rate(db, window_days=window_days)
@@ -70,7 +70,7 @@ def get_dashboard_kpis(
 
 @router.get("/heatmap")
 def get_dashboard_heatmap(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     db: Session = Depends(get_db),
 ):
     heatmap = calculate_severity_module_heatmap(db, window_days=window_days)
@@ -83,7 +83,7 @@ def get_dashboard_heatmap(
 
 @router.get("/quarantine")
 def get_dashboard_quarantine(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     min_flakiness_pct: float = Query(10.0, description="Limiar mínimo de instabilidade %"),
     min_runs: int = Query(10, description="Mínimo de execuções para recomendação"),
     db: Session = Depends(get_db),

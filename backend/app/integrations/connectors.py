@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from typing import Any
 import httpx
@@ -40,18 +41,20 @@ def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         lbl.get("name", "").lower() if isinstance(lbl, dict) else str(lbl).lower()
         for lbl in raw_labels
     ]
+    # Casa por palavra inteira: "workflow" não pode virar severidade LOW, nem "product" virar PROD
+    tokens = {tok for l in labels for tok in re.split(r"[^a-z0-9]+", l) if tok}
 
     severity = Severity.MEDIUM
-    if any("critical" in l or "sev1" in l for l in labels):
+    if tokens & {"critical", "sev1", "p1", "blocker"}:
         severity = Severity.CRITICAL
-    elif any("high" in l or "sev2" in l for l in labels):
+    elif tokens & {"high", "sev2", "p2"}:
         severity = Severity.HIGH
-    elif any("low" in l or "sev4" in l for l in labels):
+    elif tokens & {"low", "sev4", "p4"}:
         severity = Severity.LOW
 
     found_in = (
         FoundIn.PROD
-        if any("prod" in l or "production" in l for l in labels)
+        if tokens & {"prod", "production", "escaped"}
         else FoundIn.PR
     )
 
@@ -67,7 +70,7 @@ def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         status = IssueStatus.OPEN
     elif action == "closed" or state == "closed":
         status = IssueStatus.RESOLVED
-    elif any("in-progress" in l or "wip" in l for l in labels):
+    elif "wip" in tokens or any("in-progress" in l or "in progress" in l for l in labels):
         status = IssueStatus.IN_PROGRESS
     else:
         status = IssueStatus.OPEN

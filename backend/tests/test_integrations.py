@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -128,7 +129,7 @@ def test_jira_webhook_lifecycle_and_transitions(integration_client):
 
 def test_evaluate_governance_alerts_on_golden_dataset(integration_client):
     with integration_client.session_factory() as session:
-        seed_database(session, seed=42)
+        seed_database(session, seed=42, base_date=datetime.now(timezone.utc))
 
     res = integration_client.post(
         "/api/webhooks/alerts/evaluate?window_days=60", headers=API_HEADERS
@@ -176,3 +177,67 @@ def test_azure_devops_webhook_and_issues_board_list(integration_client):
     assert items[0]["external_key"] == "ADO-904"
     assert items[0]["provider"] == "Azure DevOps"
     assert items[0]["module_name"] == "Auth"
+
+def test_already_resolved_issue_keeps_real_mttr(integration_client):
+    """Sync de um ticket já fechado deve gerar Open -> Resolved com os timestamps do provedor."""
+    payload = {
+        "action": "closed",
+        "repository": {"name": "checkout-service"},
+        "issue": {
+            "number": 7,
+            "title": "Coupon rounding error",
+            "state": "closed",
+            "labels": [{"name": "severity:high"}],
+            "created_at": "2026-10-01T10:00:00Z",
+            "closed_at": "2026-10-02T16:00:00Z",
+        },
+    }
+    res = integration_client.post("/api/webhooks/github", json=payload, headers=API_HEADERS)
+    assert res.status_code == 200
+
+    with integration_client.session_factory() as session:
+        issue = session.query(Issue).filter(Issue.external_key == "GH-checkout-service-7").one()
+        transitions = (
+            session.query(IssueTransition)
+            .filter(IssueTransition.issue_id == issue.id)
+            .order_by(IssueTransition.transitioned_at.asc())
+            .all()
+        )
+        assert [(t.from_status, t.to_status) for t in transitions] == [
+            (None, IssueStatus.OPEN),
+            (IssueStatus.OPEN, IssueStatus.RESOLVED),
+        ]
+        lead_hours = (transitions[1].transitioned_at - transitions[0].transitioned_at).total_seconds() / 3600
+        assert lead_hours == 30.0
+
+
+def test_p1_alert_not_repeated_on_resync(integration_client):
+    payload = {
+        "action": "edited",
+        "repository": {"name": "checkout-service"},
+        "issue": {
+            "number": 99,
+            "title": "Checkout down",
+            "state": "open",
+            "labels": [{"name": "sev1"}, {"name": "production"}],
+        },
+    }
+    first = integration_client.post("/api/webhooks/github", json=payload, headers=API_HEADERS)
+    second = integration_client.post("/api/webhooks/github", json=payload, headers=API_HEADERS)
+    assert first.json()["alert_triggered"] is True
+    assert second.json()["alert_triggered"] is False
+
+
+def test_github_labels_match_whole_words_only():
+    from app.integrations.connectors import parse_github_issue_webhook
+
+    parsed = parse_github_issue_webhook(
+        {
+            "issue": {
+                "number": 1,
+                "labels": [{"name": "workflow"}, {"name": "product-catalog"}, {"name": "highlight"}],
+            }
+        }
+    )
+    assert parsed.severity == Severity.MEDIUM
+    assert parsed.found_in == FoundIn.PR

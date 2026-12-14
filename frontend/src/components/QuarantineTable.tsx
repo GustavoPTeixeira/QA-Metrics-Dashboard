@@ -34,7 +34,7 @@ export function QuarantineTable({ candidates }: QuarantineTableProps) {
                 Flakiness &ldquo;Hall of Shame&rdquo; (Quarantine)
               </h2>
               <p className="text-xs text-slate-400">
-                Scenarios exceeding ≥10% flakiness threshold over ≥10 runs
+                Scenarios above 10% flakiness over ≥10 runs
               </p>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import argparse
+from datetime import datetime, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from app.db.base import Base
@@ -23,7 +24,8 @@ def run_cli():
     Base.metadata.create_all(engine)
     with Session(engine) as session:
         print(f"Seeding database with deterministic seed={args.seed}...")
-        seed_database(session, seed=args.seed)
+        # Ancora o dataset no "agora" para a janela padrão de 60 dias do dashboard ter dados
+        seed_database(session, seed=args.seed, base_date=datetime.now(timezone.utc))
         print("Done! Database successfully populated.")
         print(f"- Total Issues: {GOLDEN_EXPECTATIONS_DEFECTS.total_issues}")
         print(f"- Total Test Runs: {GOLDEN_EXPECTATIONS_TESTS.total_runs}")

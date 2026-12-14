@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import {
+  API_BASE_URL,
   checkApiHealth,
   fetchBoardTickets,
   fetchDashboardHeatmap,
@@ -32,16 +33,22 @@ export default function DashboardPage() {
   const [quarantine, setQuarantine] = useState<QuarantineCandidate[]>([]);
   const [tickets, setTickets] = useState<BoardTicket[]>([]);
 
+  // Descarta respostas de requisições antigas quando o usuário troca a janela rapidamente
+  const latestRequest = useRef(0);
+
   const loadDashboardData = useCallback(async (days: number) => {
+    const requestId = ++latestRequest.current;
+    const isStale = () => requestId !== latestRequest.current;
     setIsLoading(true);
     setError(null);
 
     const healthy = await checkApiHealth();
+    if (isStale()) return;
     setApiHealthy(healthy);
 
     if (!healthy) {
       setError(
-        "Cannot reach FastAPI backend at http://localhost:8000. Make sure uvicorn is running."
+        `Cannot reach FastAPI backend at ${API_BASE_URL}. Make sure uvicorn is running.`
       );
       setIsLoading(false);
       return;
@@ -55,17 +62,19 @@ export default function DashboardPage() {
           fetchQuarantineCandidates(days),
           fetchBoardTickets(25),
         ]);
+      if (isStale()) return;
 
       setKpis(kpisData);
       setHeatmap(heatmapData);
       setQuarantine(quarantineData);
       setTickets(ticketsData);
     } catch (err) {
+      if (isStale()) return;
       setError(
         err instanceof Error ? err.message : "Failed to load telemetry data."
       );
     } finally {
-      setIsLoading(false);
+      if (!isStale()) setIsLoading(false);
     }
   }, []);
 

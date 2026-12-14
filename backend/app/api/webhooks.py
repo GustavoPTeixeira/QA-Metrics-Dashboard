@@ -50,7 +50,13 @@ def _process_normalized_issue(
     normalized: IssueIngestPayload, db: Session, api_key: str
 ) -> dict[str, Any]:
     result = ingest_issue(payload=normalized, db=db, _=api_key)
-    alert = evaluate_issue_instant_alert(normalized)
+    # Só alerta quando o ticket nasce ou muda de status (ex.: reaberto);
+    # edições e re-syncs do mesmo ticket não devem repetir o page de P1
+    alert = (
+        evaluate_issue_instant_alert(normalized)
+        if result.get("status_changed")
+        else None
+    )
     alert_dispatched = False
     if alert:
         alert_dispatched = dispatch_slack_alert(alert)
@@ -208,7 +214,7 @@ def sync_azure_devops_board(
 
 @router.post("/alerts/evaluate", status_code=status.HTTP_200_OK)
 def trigger_governance_alerts(
-    window_days: int = Query(60, description="Historical window in days"),
+    window_days: int = Query(60, ge=1, le=365, description="Historical window in days"),
     db: Session = Depends(get_db),
     _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
