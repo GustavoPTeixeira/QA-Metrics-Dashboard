@@ -9,6 +9,7 @@ from app.metrics.defects import (
     calculate_escape_rate,
     calculate_mttr_and_sla,
     count_open_s1_production_defects,
+    IS_BUG,
 )
 from app.metrics.tests import calculate_test_pass_and_flaky_rates
 
@@ -73,7 +74,7 @@ def calculate_risk_and_density(
     modules = session.query(Module).all()
     issues = (
         session.query(Issue)
-        .filter(Issue.created_at >= window_start, Issue.created_at <= as_of)
+        .filter(IS_BUG, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
     test_cases = session.query(TestCase).all()
@@ -137,7 +138,7 @@ def calculate_severity_module_heatmap(
     modules = session.query(Module).order_by(Module.name.asc()).all()
     issues = (
         session.query(Issue)
-        .filter(Issue.created_at >= window_start, Issue.created_at <= as_of)
+        .filter(IS_BUG, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
 

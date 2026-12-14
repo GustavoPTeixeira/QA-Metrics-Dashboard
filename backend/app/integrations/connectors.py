@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Any
 import httpx
 
-from app.domain.enums import FoundIn, IssueStatus, Severity
+from app.domain.enums import FoundIn, IssueStatus, IssueType, Provider, Severity
 from app.domain.schemas import IssueIngestPayload
 from urllib.parse import urlparse
 
@@ -22,10 +22,18 @@ def _parse_iso_datetime(val: Any) -> datetime | None:
         return None
 
 
+def _display_name(person: Any) -> str | None:
+    """Extrai um nome legível de um usuário (dict de API ou string)."""
+    if isinstance(person, dict):
+        return person.get("displayName") or person.get("login") or person.get("name") or None
+    return str(person) if person else None
+
+
 def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
     action = payload.get("action", "opened")
     issue_data = payload.get("issue", payload)
-    repo_name = payload.get("repository", {}).get("name", "repo")
+    repository = payload.get("repository", {})
+    repo_name = repository.get("name", "repo")
     sender = (
         payload.get("sender", {}).get("login")
         or (issue_data.get("user") or {}).get("login")
@@ -37,10 +45,10 @@ def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
     title = issue_data.get("title", "Untitled GitHub Issue")
 
     raw_labels = issue_data.get("labels", [])
-    labels = [
-        lbl.get("name", "").lower() if isinstance(lbl, dict) else str(lbl).lower()
-        for lbl in raw_labels
+    label_names = [
+        lbl.get("name", "") if isinstance(lbl, dict) else str(lbl) for lbl in raw_labels
     ]
+    labels = [l.lower() for l in label_names]
     # Casa por palavra inteira: "workflow" não pode virar severidade LOW, nem "product" virar PROD
     tokens = {tok for l in labels for tok in re.split(r"[^a-z0-9]+", l) if tok}
 
@@ -78,6 +86,16 @@ def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
     created_at = _parse_iso_datetime(issue_data.get("created_at")) or datetime.now(timezone.utc)
     resolved_at = _parse_iso_datetime(issue_data.get("closed_at"))
 
+    # GitHub não tem tipo obrigatório: usa o "issue type" nativo quando existe; senão,
+    # label de bug ou de severidade/ambiente indica defeito
+    native_type = (issue_data.get("type") or {}).get("name")
+    if native_type:
+        issue_type = IssueType.from_raw(native_type)
+    elif tokens & {"bug", "defect", "regression"} or severity != Severity.MEDIUM or found_in == FoundIn.PROD:
+        issue_type = IssueType.BUG
+    else:
+        issue_type = IssueType.OTHER
+
     return IssueIngestPayload(
         external_key=external_key,
         title=title,
@@ -88,6 +106,13 @@ def parse_github_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         actor=sender,
         created_at=created_at,
         resolved_at=resolved_at,
+        provider=Provider.GITHUB,
+        project=repository.get("full_name") or repo_name,
+        issue_type=issue_type,
+        assignee=_display_name(issue_data.get("assignee")),
+        raw_status=issue_data.get("state_reason") or state,
+        source_url=issue_data.get("html_url"),
+        labels=label_names,
     )
 
 
@@ -142,6 +167,16 @@ def parse_jira_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
     created_at = _parse_iso_datetime(fields.get("created")) or datetime.now(timezone.utc)
     resolved_at = _parse_iso_datetime(fields.get("resolutiondate"))
 
+    # "self" aponta para a API (https://x.atlassian.net/rest/api/3/issue/10001); o link humano é /browse/KEY
+    source_url = None
+    self_url = issue_data.get("self")
+    if self_url:
+        parsed_self = urlparse(self_url)
+        source_url = f"{parsed_self.scheme}://{parsed_self.netloc}/browse/{external_key}"
+
+    issue_type_name = (fields.get("issuetype") or {}).get("name")
+    project_key = (fields.get("project") or {}).get("key") or external_key.rsplit("-", 1)[0]
+
     return IssueIngestPayload(
         external_key=external_key,
         title=title,
@@ -152,6 +187,14 @@ def parse_jira_issue_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         actor=actor,
         created_at=created_at,
         resolved_at=resolved_at,
+        provider=Provider.JIRA,
+        project=project_key,
+        # Sem issuetype no payload, mantém o comportamento anterior (tratar como bug)
+        issue_type=IssueType.from_raw(issue_type_name) if issue_type_name else IssueType.BUG,
+        assignee=_display_name(fields.get("assignee")),
+        raw_status=status_obj.get("name") or None,
+        source_url=source_url,
+        labels=[str(l) for l in (fields.get("labels") or [])],
     )
 
 
@@ -211,6 +254,14 @@ def parse_azure_devops_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         or _field("Microsoft.VSTS.Common.ClosedDate", None)
     )
 
+    work_item_type = _field("System.WorkItemType", None)
+    html_link = ((resource.get("_links") or {}).get("html") or {}).get("href")
+    api_url = resource.get("url") or ""
+    if not html_link and "/_apis/" in api_url:
+        # https://dev.azure.com/org/_apis/wit/workItems/42 -> https://dev.azure.com/org/_workitems/edit/42
+        html_link = f"{api_url.split('/_apis/')[0]}/_workitems/edit/{work_item_id}"
+    raw_tags = str(_field("System.Tags", "") or "")
+
     return IssueIngestPayload(
         external_key=external_key,
         title=title,
@@ -221,6 +272,14 @@ def parse_azure_devops_webhook(payload: dict[str, Any]) -> IssueIngestPayload:
         actor=actor,
         created_at=created_at,
         resolved_at=resolved_at,
+        provider=Provider.AZURE_DEVOPS,
+        project=_field("System.TeamProject", None) or None,
+        # Sem WorkItemType no payload, mantém o comportamento anterior (tratar como bug)
+        issue_type=IssueType.from_raw(work_item_type) if work_item_type else IssueType.BUG,
+        assignee=_display_name(_field("System.AssignedTo", None)),
+        raw_status=str(_field("System.State", "")) or None,
+        source_url=html_link,
+        labels=[t.strip() for t in raw_tags.split(";") if t.strip()],
     )
 
 
@@ -242,7 +301,7 @@ def fetch_jira_board_issues(
     params = {
         "jql": query,
         "maxResults": max_results,
-        "fields": "summary,priority,status,components,labels,reporter,created,resolutiondate",
+        "fields": "summary,priority,status,components,labels,reporter,created,resolutiondate,issuetype,assignee,project",
     }
     headers = {"Accept": "application/json"}
     with httpx.Client(

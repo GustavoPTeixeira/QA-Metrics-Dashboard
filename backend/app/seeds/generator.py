@@ -57,6 +57,8 @@ def seed_defects(session: Session, modules: dict[str, Module], base_date: dateti
         mod = module_list[i % len(module_list)]
         issue = Issue(
             external_key=f"DEFECT-{i:03d}",
+            provider="jira",
+            project="DEFECT",
             title=f"Sample defect {i} in {mod.name}",
             severity=sev,
             status=IssueStatus.RESOLVED,
@@ -104,6 +106,8 @@ def seed_defects(session: Session, modules: dict[str, Module], base_date: dateti
         mod = module_list[i % len(module_list)]
         issue = Issue(
             external_key=f"DEFECT-{i:03d}",
+            provider="jira",
+            project="DEFECT",
             title=f"Active open issue {i} in {mod.name}",
             severity=random.choice(list(Severity)),
             status=IssueStatus.OPEN,

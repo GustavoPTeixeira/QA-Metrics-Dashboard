@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.db.models import Issue, Module
-from app.domain.enums import Severity
+from app.domain.enums import Provider, Severity
 from app.metrics.defects import (
     calculate_escape_rate,
     calculate_mttr_and_sla,
@@ -123,12 +123,11 @@ def get_dashboard_issues(
 
     result = []
     for issue, module_name in rows:
-        if issue.external_key.startswith("GH-"):
-            provider = "GitHub"
-        elif issue.external_key.startswith("ADO-"):
-            provider = "Azure DevOps"
-        else:
-            provider = "Jira"
+        # Provider vem do dado gravado; antes era adivinhado pelo prefixo da chave
+        try:
+            provider = Provider(issue.provider).display_name
+        except ValueError:
+            provider = issue.provider
 
         result.append(
             {
@@ -140,6 +139,12 @@ def get_dashboard_issues(
                 "found_in": issue.found_in.value,
                 "module_name": module_name,
                 "provider": provider,
+                "project": issue.project,
+                "issue_type": issue.issue_type,
+                "assignee": issue.assignee,
+                "raw_status": issue.raw_status,
+                "source_url": issue.source_url,
+                "labels": issue.labels or [],
                 "created_at": issue.created_at.isoformat(),
             }
         )

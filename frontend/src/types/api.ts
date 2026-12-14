@@ -64,6 +64,13 @@ export interface BoardTicket {
   status: string;
   found_in: string;
   module_name: string;
-  provider: "Jira" | "GitHub" | "Azure DevOps";
+  // Display name da ferramenta de origem ("Jira", "GitHub", "Azure DevOps", "Trello", ...)
+  provider: string;
+  project: string | null;
+  issue_type: "Bug" | "Story" | "Task" | "Other";
+  assignee: string | null;
+  raw_status: string | null;
+  source_url: string | null;
+  labels: string[];
   created_at: string;
 }

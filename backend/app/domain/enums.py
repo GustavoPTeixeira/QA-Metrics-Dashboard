@@ -35,3 +35,42 @@ class TestStatus(str, Enum):
     FAILED = "failed"
     SKIPPED = "skipped"
 
+
+class Provider(str, Enum):
+    """Ferramenta de origem do ticket. Gravado como texto para novas ferramentas não exigirem migração."""
+    JIRA = "jira"
+    GITHUB = "github"
+    AZURE_DEVOPS = "azure-devops"
+    TRELLO = "trello"
+    MANUAL = "manual"
+
+    @property
+    def display_name(self) -> str:
+        return {
+            Provider.JIRA: "Jira",
+            Provider.GITHUB: "GitHub",
+            Provider.AZURE_DEVOPS: "Azure DevOps",
+            Provider.TRELLO: "Trello",
+            Provider.MANUAL: "Manual",
+        }[self]
+
+class IssueType(str, Enum):
+    """Tipo canônico do ticket. As métricas de defeito consideram apenas BUG."""
+    BUG = "Bug"
+    STORY = "Story"
+    TASK = "Task"
+    OTHER = "Other"
+
+    @classmethod
+    def from_raw(cls, raw: str | None) -> "IssueType":
+        """Normaliza o tipo vindo da ferramenta (ex.: 'Bug', 'User Story', 'Sub-task')."""
+        value = (raw or "").strip().lower()
+        if not value:
+            return cls.OTHER
+        if "bug" in value or "defect" in value or "incident" in value:
+            return cls.BUG
+        if "story" in value or "feature" in value or "requirement" in value or "epic" in value:
+            return cls.STORY
+        if "task" in value or "chore" in value:
+            return cls.TASK
+        return cls.OTHER

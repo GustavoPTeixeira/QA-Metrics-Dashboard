@@ -2,7 +2,7 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String, Text, Integer, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, Enum, ForeignKey, String, Text, Integer, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -44,6 +44,16 @@ class Issue(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    # Contexto da ferramenta de origem (M1). Provider e tipo ficam como texto para
+    # aceitar novas ferramentas sem migração de enum.
+    provider: Mapped[str] = mapped_column(String(30), default="manual", server_default="manual")
+    project: Mapped[str | None] = mapped_column(String(200), index=True)
+    issue_type: Mapped[str] = mapped_column(String(20), default="Bug", server_default="Bug", index=True)
+    assignee: Mapped[str | None] = mapped_column(String(200))
+    raw_status: Mapped[str | None] = mapped_column(String(100))
+    source_url: Mapped[str | None] = mapped_column(String(1000))
+    labels: Mapped[list[str] | None] = mapped_column(JSON)
 
 class IssueTransition(Base):
     __tablename__ = "issue_transitions"

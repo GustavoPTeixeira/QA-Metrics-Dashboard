@@ -175,6 +175,8 @@ def ingest_issue(
         issue.found_in = payload.found_in
         issue.release_version = payload.release_version
         issue.linked_commit_sha = payload.linked_commit_sha
+        issue.module_id = module.id
+        _apply_source_context(issue, payload)
 
         if payload.status == IssueStatus.RESOLVED and not issue.resolved_at:
             issue.resolved_at = payload.resolved_at or now
@@ -215,6 +217,7 @@ def ingest_issue(
         resolved_at=payload.resolved_at,
         closed_at=payload.closed_at,
     )
+    _apply_source_context(issue, payload)
     db.add(issue)
     db.flush()
 
@@ -231,6 +234,17 @@ def ingest_issue(
     db.commit()
 
     return {"status": "created", "issue_id": issue.id, "status_changed": True}
+
+
+def _apply_source_context(issue: Issue, payload: IssueIngestPayload) -> None:
+    """Copia os dados da ferramenta de origem (provider, projeto, tipo, responsável, link...)."""
+    issue.provider = payload.provider.value
+    issue.project = payload.project
+    issue.issue_type = payload.issue_type.value
+    issue.assignee = payload.assignee
+    issue.raw_status = payload.raw_status
+    issue.source_url = payload.source_url
+    issue.labels = payload.labels
 
 
 def _initial_lifecycle(

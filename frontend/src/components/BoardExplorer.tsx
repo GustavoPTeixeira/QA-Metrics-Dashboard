@@ -14,6 +14,8 @@ const PROVIDER_BADGE: Record<string, string> = {
   Jira: "bg-blue-500/15 text-blue-300 border-blue-500/30",
   GitHub: "bg-slate-700/60 text-slate-200 border-slate-600",
   "Azure DevOps": "bg-sky-500/15 text-sky-300 border-sky-500/30",
+  Trello: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
+  Manual: "bg-slate-800 text-slate-300 border-slate-700",
 };
 
 const SEVERITY_BADGE: Record<string, string> = {
@@ -262,17 +264,38 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
                 <td className="py-3 pr-4">
                   <span
                     className={`inline-block text-[11px] font-medium px-2 py-0.5 rounded border ${
-                      PROVIDER_BADGE[t.provider] || PROVIDER_BADGE.Jira
+                      PROVIDER_BADGE[t.provider] || PROVIDER_BADGE.Manual
                     }`}
                   >
                     {t.provider}
                   </span>
+                  {t.project && (
+                    <div className="text-[11px] text-slate-500 mt-1 max-w-[10rem] truncate">
+                      {t.project}
+                    </div>
+                  )}
                 </td>
                 <td className="py-3 px-3 font-mono text-xs font-semibold text-white">
-                  {t.external_key}
+                  {t.source_url ? (
+                    <a
+                      href={t.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline decoration-slate-600 underline-offset-2 hover:text-indigo-300 hover:decoration-indigo-400"
+                      title={`Open ${t.external_key} in ${t.provider}`}
+                    >
+                      {t.external_key}
+                    </a>
+                  ) : (
+                    t.external_key
+                  )}
                 </td>
-                <td className="py-3 px-3 text-xs text-slate-200 max-w-md truncate">
-                  {t.title}
+                <td className="py-3 px-3 text-xs text-slate-200 max-w-md">
+                  <div className="truncate">{t.title}</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {t.issue_type}
+                    {t.assignee ? ` · ${t.assignee}` : " · Unassigned"}
+                  </div>
                 </td>
                 <td className="py-3 px-3 text-xs text-slate-300">
                   {t.module_name}

@@ -4,7 +4,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 
 from app.db.models import Issue, IssueTransition
-from app.domain.enums import FoundIn, IssueStatus, Severity
+from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
+
+# Métricas de defeito consideram só bugs; stories/tasks sincronizadas ficam de fora
+IS_BUG = Issue.issue_type == IssueType.BUG.value
 
 
 @dataclass(frozen=True)
@@ -35,7 +38,9 @@ def calculate_reopen_rate(
 
     resolution_transitions = (
         session.query(IssueTransition)
+        .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
+            IS_BUG,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -93,7 +98,9 @@ def calculate_mttr_and_sla(
 
     resolved_transitions = (
         session.query(IssueTransition)
+        .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
+            IS_BUG,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -206,7 +213,7 @@ def calculate_escape_rate(
     window_start = as_of - timedelta(days=window_days)
     issues = (
         session.query(Issue)
-        .filter(Issue.created_at >= window_start, Issue.created_at <= as_of)
+        .filter(IS_BUG, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
     total_defects = len(issues)
@@ -232,7 +239,7 @@ def calculate_open_defect_age(
     # "Em aberto" = ainda não resolvido: inclui tickets já em andamento
     open_issues = (
         session.query(Issue)
-        .filter(Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
+        .filter(IS_BUG, Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
         .all()
     )
     total_open = len(open_issues)
@@ -255,6 +262,7 @@ def count_open_s1_production_defects(session: Session) -> int:
     return (
         session.query(Issue)
         .filter(
+            IS_BUG,
             Issue.severity == Severity.CRITICAL,
             Issue.found_in == FoundIn.PROD,
             Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]),
