@@ -241,3 +241,30 @@ def test_github_labels_match_whole_words_only():
     )
     assert parsed.severity == Severity.MEDIUM
     assert parsed.found_in == FoundIn.PR
+
+
+def test_slack_header_is_cut_to_slack_limit():
+    from app.integrations.alerts import (
+        SLACK_HEADER_MAX_CHARS,
+        SLACK_SECTION_MAX_CHARS,
+        _build_slack_block_payload,
+    )
+
+    def utf16_len(text: str) -> int:
+        return len(text.encode("utf-16-le")) // 2
+
+    long_title = "Flaky test quarantine: " + "checkout ✓ step " * 30
+    payload = _build_slack_block_payload(long_title, "x" * 5000, "CRITICAL", "#qa")
+    header = payload["blocks"][0]["text"]["text"]
+    section = payload["blocks"][1]["text"]["text"]
+    # Acima de 150 o Slack recusa a mensagem inteira (invalid_blocks)
+    assert utf16_len(header) <= SLACK_HEADER_MAX_CHARS
+    assert header.startswith("🚨 Flaky test quarantine: checkout")
+    assert header.endswith("…")
+    assert utf16_len(section) <= SLACK_SECTION_MAX_CHARS
+    assert section.endswith("…")
+
+    # Texto curto passa sem mudança
+    short = _build_slack_block_payload("P1 escaped", "summary", "WARNING", "#qa")
+    assert short["blocks"][0]["text"]["text"] == "⚠️ P1 escaped"
+    assert short["blocks"][1]["text"]["text"] == "summary"

@@ -1,0 +1,13 @@
+# Ambiente local e caches
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+*.egg-info
+
+# Bancos e segredos locais: no Docker eles ficam no volume qa_data
+*.db
+*.db-journal
+.connection_secret.key
+.env*

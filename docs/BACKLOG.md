@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-11-08 · Branch: `issue-3-sonarqube-style-release`
+> Status as of 2026-12-16 · Open PRs: #10 (`m2-reliable-sync`), #11 (Next.js upgrade) · Corrections below on `fix/backlog-corrections`
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -14,11 +14,55 @@
 
 Why this order: daily QA use validates the data (wrong mappings, missing tickets, bad statuses get noticed fast). The report then summarizes numbers people already trust.
 
+**Core idea (agreed 2026-12-16):** one place where the QA team sees, from each ticket's creation date and status history, **which tickets are recurring, which are new, and in which parts of the system (epics) the problems concentrate**, new or recurring.
+
 ---
 
-## 1. Fixes already applied (uncommitted on this branch)
+## 0.1 V1 plan (agreed 2026-12-16)
 
-All 53 backend tests pass (49 existing + 4 new regression tests); frontend typechecks.
+**Runs on an internal server** (private network, self-hosted as in D9). **Later:** integration with Docker, Kubernetes and Jenkins (scope to define).
+
+### Definitions
+- **New:** created inside the selected period and not recurring.
+- **Recurring:** either of the two below. A ticket created in the period that is also recurring counts as recurring.
+  - **Reopened:** the same ticket came back after Resolved/Closed. Detected from the imported status history.
+  - **Repeated:** a new ticket about a problem that already happened, as marked by the team in the tool: a "duplicates"-type link (Jira, Azure DevOps) or a label, configurable per connection. No automatic text-similarity matching in V1.
+- **Part of the system:** the epic by default. Each connection can choose epic, component, Area Path or label instead. Trello has no epics, so it uses a label there.
+- **Tickets:** bugs by default, with a filter to see other types.
+
+### V1 items
+V1 = what M1 and M2 already deliver, plus:
+
+| # | Item | Status |
+|---|------|--------|
+| 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Not started |
+| 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Not started |
+| 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type) | Not started |
+| 4 | **Remove from the screen:** test pass rate, flakiness, quarantine table and "Isolate in CI"; executive KPIs and the severity heatmap. **Delete** the unused risk score and defect density | Not started |
+| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
+| 6 | Run the Docker Compose stack for real (CI job) | Not started |
+
+### Out of V1
+- **Release Gate:** frozen (no screen). D1–D5 no longer block V1.
+- **Test metrics backend** (test runs, flakiness, quarantine): kept but unused; may return with Jenkins as a source of test results.
+- **Executive KPIs** (MTTR/SLA, escape rate, open defects, severity heatmap): leave the home screen; candidates for the PDF report (M4).
+- **Slack alerts:** unchanged; revisit with M5.
+- **"Awaiting verification" and "SLA at risk" views:** moved after V1.
+
+### What "internal server" means for V1
+- **Database:** SQLite with a single API process is enough. Postgres moves to the Kubernetes track: pods can't share a SQLite file, and more than one replica needs a shared database.
+- **No login:** anyone on the network can open the dashboard and manage connections; saved credentials are never shown. Revisit before wider access.
+- **SSRF guard stays on:** internal addresses are refused unless listed in `CONNECTOR_ALLOWED_HOSTS`. This matters more on an internal network.
+
+After V1: the rest of M3, the PDF report (M4), distribution (M5), and Docker / Kubernetes / Jenkins.
+
+Release tag (proposal): `v2.0.0`, because `v1.0.0` already tags the original executive dashboard.
+
+---
+
+## 1. Review fixes (applied, commit `5fe433c`)
+
+At the time: 53 backend tests passing (49 existing + 4 new regression tests); frontend typechecks.
 
 | # | Area | Problem | Fix |
 |---|------|---------|-----|
@@ -35,6 +79,8 @@ All 53 backend tests pass (49 existing + 4 new regression tests); frontend typec
 ---
 
 ## 2. Decisions to make together
+
+> D1–D5 are about the Release Gate, which is frozen for V1 (2026-12-16). They come back with the gate.
 
 ### D1 — What does the gate's SLA rule measure?
 Labeled **"Active SLA Breaches"**, but it counts tickets *resolved late* in the last 60 days.
@@ -106,7 +152,7 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 | ✅ Port Jira, GitHub, Azure DevOps to the interface | Jira "Closed" now maps to Closed; Open→Closed jumps record the resolution first so MTTR keeps them. GitHub "closed as not planned" → Closed, out of MTTR. ADO project name escaped in WIQL. |
 | ✅ **Trello connector** | Lists → statuses (archived = Closed). Resolution date rebuilt from list-move history (first entry into a done-like list); archived-without-done stays out of MTTR. Credentials sent in a header, never in URLs. |
 | Mapping editor for severity, type and module | Status is editable in the preview and saved with the connection (M2 slice 1); the rest is still API-only. |
-| Webhooks use the default mapping | Saved connections exist now; webhooks still need a way to say which connection they belong to (M2). |
+| ✅ Webhooks use the team mapping | Done in M2: each connection has its own webhook URL, mapped with the connection's mapping. The old `/api/webhooks/{tool}` endpoints (deprecated) still use the default mapping. |
 
 ### M2 — Reliable sync
 
@@ -126,21 +172,24 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Webhooks per connection (fix) | The old endpoints required `X-API-Key`, which GitHub and Jira webhooks can't send, and ignored the team mapping. Each connection now has its own URL, checked with the tool's own proof (HMAC signature for GitHub/Jira, Basic password for Azure DevOps) and mapped with the connection's mapping. Secret shown once, can be rotated or turned off; the panel shows the last call received. Trello webhooks not supported yet. Also fixed: Azure DevOps "work item updated" payloads lost the title (only changed fields were read). |
 | ✅ Scheduled automatic sync (feature, approved) | Each connection syncs on its own interval (default 30 min; 15 min to once a day, or off), set in the connection form. Automatic runs fetch only what changed since the last sync (Jira JQL `updated`, GitHub `since`, Azure DevOps WIQL `ChangedDate`, Trello last activity), with a 10-minute overlap. A full run happens on the first sync, once a day, after the mapping or filter changes, and with the "Full resync" button. Incremental runs bring Jira history; for the other tools the daily full run replaces the transitions with the real history. At most 2 syncs run at once. `SYNC_SCHEDULER=0` turns it off server-wide. |
 | ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
-| Dashboard refresh after automatic syncs | The board and KPIs reload after a sync started from the screen, not after a scheduled one; they show the new data on the next page load or window change. |
+| ✅ Dashboard refresh after automatic syncs (fix) | While the tab is visible the dashboard checks the connections every 60 s (and again when the tab comes back). When a scheduled sync ends or a webhook arrives, the board, KPIs and connections panel reload on their own. |
 | Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
-| Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
+| Real login | The dashboard has no users yet: anyone who can open it can manage connections. **Not in V1** (internal server, decided 2026-12-16); needed before exposing it. |
 
 ### M3 — QA workspace (the new home screen)
 | View | Question it answers |
 |------|---------------------|
+| **V1:** New vs recurring (reopened + repeated), by period | What's new, what keeps coming back? |
+| **V1:** Epics with the most problems | Where do new and recurring problems concentrate? |
+| **V1:** Recurring and new ticket lists, with filters | Which tickets, from which tool, team and epic? |
 | Awaiting verification | What's Resolved and waiting for QA? (ties to D4) |
 | SLA at risk / breached | What's about to breach, what already has? (ties to D1) |
 | Inflow vs outflow trend | Is the bug count growing or shrinking week to week? |
 | Backlog by age | Where is the oldest backlog? |
-| Reopened tickets | What got reopened, in which module, by whom? |
+| Reopened tickets: by whom | Who reopened it? (the list itself is in V1) |
 | Filters: project, team, assignee, tool, time window | |
 | Every row links to the source ticket | |
-| Release readiness (gate engine #4 + endpoint #5) | Go / no-go for QA; CI can call the endpoint. Banner/drill-down/Slack (#6–#8) **paused**. |
+| Release readiness (gate engine #4 + endpoint #5) | **Frozen for V1.** Go / no-go for QA; CI can call the endpoint. Banner/drill-down/Slack (#6–#8) paused. |
 
 ### M4 — Leadership report (PDF)
 
@@ -170,17 +219,18 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | Item | Why |
 |------|-----|
 | Module / owner registry | Unknown modules are silently created and owned by "Core Squad". |
-| Make **Isolate in CI** real, or relabel it | Today it only flips local React state — resets on refresh, misleads users. |
+| **Isolate in CI**: leaves the screen in V1 with the quarantine table | It only flipped local React state. Can come back for real with Jenkins. |
 
 ### Correctness & UX polish
 
 | Item | Type |
 |------|------|
 | ✅ Reopens going straight to In Progress are now counted (Resolved/Closed → Open or In Progress) | Metric bug |
-| Heatmap groups by module *name* (not unique) | Data bug |
-| Density falls back to raw defect count when module has no tests | Metric semantics |
-| Slack header text can exceed 150-char limit (long scenario titles) | Integration bug |
-| Move data fetching to SWR / TanStack Query (also fixes existing `set-state-in-effect` lint error) | Frontend |
+| ✅ Heatmap has one row per module (id), not per name. A repeated name shows the team, e.g. "Checkout (Payments)" and "Checkout (Mobile)"; same name and team adds a short id | Data bug |
+| ✅ Density is `null` ("n/a") when a module has no test scenarios, instead of the raw defect count | Metric semantics |
+| ✅ Slack header cut at 150 characters with "…" (section text at 3,000), so long scenario titles no longer get the whole alert refused | Integration bug |
+| ✅ `set-state-in-effect` lint error fixed without a new library: the dashboard derives its loading state and only sets state when a request ends; eslint is clean | Frontend |
+| Optional: SWR / TanStack Query, if more screens need a shared cache or polling | Frontend |
 
 ### Platform
 
@@ -189,10 +239,10 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Upgrade Next.js 16.4.3 → 16.4.6: fixes 7 moderate advisories (incl. GHSA-pc58-hwjq-p385, response injection in self-hosted apps that forward fetched responses, which applies to the `/api/backend` proxy). `npm audit fix` also cleared the dev-tooling ones (critical `cross-spawn` on Windows, `minimatch`, `typescript-eslint`); `npm audit` reports 0 |
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
-| Frontend Docker image runs `next dev`; switch to `next build` + `next start` |
-| CI on PRs: pytest, `tsc --noEmit`, eslint |
-| Postgres in docker-compose |
-| Fix LF/CRLF churn with a `.gitattributes` |
+| ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. Image steps checked outside Docker; `docker compose up --build` not run yet (no Docker on the dev machine) |
+| ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. First run when the branch is pushed |
+| Postgres in docker-compose: after V1, with the Kubernetes track (SQLite is enough on one internal server) |
+| ✅ `.gitattributes`: LF everywhere (CRLF only for `.bat`/`.cmd`/`.ps1`), images binary. The repo already stored LF, so no file content changed |
 
 ---
 

@@ -1,0 +1,11 @@
+# Instalados e gerados dentro da imagem (os da máquina local podem ser de outro sistema)
+node_modules
+.next
+out
+*.tsbuildinfo
+
+# Segredos e arquivos locais
+.env*
+*.pem
+npm-debug.log*
+.vercel

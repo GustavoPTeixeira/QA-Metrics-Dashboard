@@ -1,0 +1,21 @@
+# Quebras de linha: LF no repositório e na cópia de trabalho, em qualquer sistema.
+# Evita os avisos "LF will be replaced by CRLF" no Windows (core.autocrlf=true)
+# e diffs que só trocam a quebra de linha. Scripts .sh precisam de LF no Docker.
+* text=auto eol=lf
+
+# Scripts do Windows precisam de CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binários: sem conversão e sem diff de texto
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.db binary
+*.woff binary
+*.woff2 binary

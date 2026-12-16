@@ -18,12 +18,15 @@ services:
       - qa_data:/data
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        # Navegador -> API (métricas públicas). Fica gravada no build: se mudar,
+        # rode "docker compose build frontend". CORS_ORIGINS do backend deve aceitar a origem do dashboard.
+        - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
       - "3000:3000"
     environment:
-      # Navegador -> API (métricas públicas)
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
       # Servidor do Next -> API (conexões, com a chave que nunca vai para o navegador)
       - BACKEND_URL=http://backend:8000
       - INGEST_API_KEY=${INGEST_API_KEY:-qa-secret-token}

@@ -9,6 +9,8 @@ import { ConnectionsPanel } from "./ConnectionsPanel";
 interface BoardExplorerProps {
   tickets: BoardTicket[];
   onSyncComplete: () => void;
+  // Muda quando um sync agendado ou webhook trouxe dados novos
+  sourceChanges: number;
 }
 
 const PROVIDER_BADGE: Record<string, string> = {
@@ -33,7 +35,7 @@ const STATUS_BADGE: Record<string, string> = {
   Closed: "bg-slate-800 text-slate-400 border-slate-700",
 };
 
-export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
+export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardExplorerProps) {
   const [showConnections, setShowConnections] = useState(false);
 
   return (
@@ -63,7 +65,9 @@ export function BoardExplorer({ tickets, onSyncComplete }: BoardExplorerProps) {
         </button>
       </div>
 
-      {showConnections && <ConnectionsPanel onSyncComplete={onSyncComplete} />}
+      {showConnections && (
+        <ConnectionsPanel onSyncComplete={onSyncComplete} sourceChanges={sourceChanges} />
+      )}
 
       <div className="overflow-x-auto">
         <table className="w-full text-sm text-left border-collapse">
