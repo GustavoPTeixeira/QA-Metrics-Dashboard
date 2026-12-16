@@ -157,18 +157,74 @@ def ingest_issue(
         response.status_code = status.HTTP_200_OK
     return result
 
+def _resolve_module(db: Session, payload: IssueIngestPayload, connection_id: str | None) -> Module:
+    """
+    Parte do sistema do ticket.
+
+    Cada conexão tem as suas: o épico é achado pela chave (e renomeado se mudou na
+    ferramenta); as outras origens, pelo nome. Sem épico resolvido (ex.: webhook de um
+    sub-task), o ticket herda a do pai já gravado. Ingestão manual e webhooks antigos
+    continuam com partes do sistema globais, achadas pelo nome.
+    """
+    name = payload.module_name[:100]
+    if not connection_id:
+        module = (
+            db.query(Module)
+            .filter(Module.connection_id.is_(None), Module.name == name)
+            .first()
+        )
+        if module is None:
+            module = Module(name=name, owner_team="Core Squad")
+            db.add(module)
+            db.flush()
+        return module
+
+    scoped = db.query(Module).filter(Module.connection_id == connection_id)
+    if payload.parent_key and not payload.module_key:
+        # O pai é o próprio épico, ou um ticket já gravado: herda a parte do sistema dele
+        inherited = scoped.filter(Module.external_key == payload.parent_key).first()
+        if inherited is None:
+            parent = (
+                db.query(Issue)
+                .filter(Issue.external_key == payload.parent_key, Issue.connection_id == connection_id)
+                .first()
+            )
+            inherited = db.get(Module, parent.module_id) if parent else None
+        if inherited is not None:
+            return inherited
+
+    if payload.module_key:
+        module = scoped.filter(Module.external_key == payload.module_key).first()
+    else:
+        module = scoped.filter(
+            Module.external_key.is_(None),
+            Module.source == payload.module_source,
+            Module.name == name,
+        ).first()
+
+    if module is None:
+        module = Module(
+            name=name,
+            owner_team=(payload.project or "Core Squad")[:100],
+            connection_id=connection_id,
+            source=payload.module_source,
+            external_key=payload.module_key,
+            source_url=payload.module_url,
+        )
+        db.add(module)
+        db.flush()
+    elif payload.module_key and (module.name != name or module.source_url != payload.module_url):
+        # Épico renomeado (ou com link novo) na ferramenta
+        module.name = name
+        module.source_url = payload.module_url
+    return module
 
 def upsert_issue(
     db: Session, payload: IssueIngestPayload, connection_id: str | None = None
 ) -> dict[str, Any]:
     """Cria ou atualiza o ticket e registra as transições de status. Usado pela API e pelos syncs."""
-    module = (
-        db.query(Module).filter(Module.name == payload.module_name).first()
-    )
-    if not module:
-        module = Module(name=payload.module_name, owner_team="Core Squad")
-        db.add(module)
-        db.flush()
+    module = _resolve_module(db, payload, connection_id)
+
 
     issue = (
         db.query(Issue)

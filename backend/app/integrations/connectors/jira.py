@@ -11,6 +11,7 @@ from app.domain.enums import IssueStatus, IssueType, Provider, Severity
 from app.integrations.connectors.base import (
     Connector,
     ConnectorError,
+    EpicRef,
     RawTicket,
     StatusChange,
     check_response,
@@ -24,7 +25,7 @@ from app.integrations.connectors.mapping import ConnectorMapping
 
 BASE_FIELDS = [
     "summary", "priority", "status", "components", "labels", "reporter",
-    "created", "updated", "resolutiondate", "issuetype", "assignee", "project",
+    "created", "updated", "resolutiondate", "issuetype", "assignee", "project", "parent",
 ]
 PAGE_SIZE = 100
 
@@ -85,7 +86,8 @@ class JiraConnector(Connector):
             },
             # Payload sem issuetype mantém o comportamento anterior (bug)
             default_type=IssueType.BUG,
-            module_source="field:components",
+            # Parte do sistema: o épico do ticket; componentes e labels continuam como opção
+            module_source="epic",
         )
 
     webhook_setup = (
@@ -113,12 +115,6 @@ class JiraConnector(Connector):
         key = issue.get("key", "JIRA-UNKNOWN")
         status_obj = fields.get("status") or {}
 
-        # "self" aponta para a API (…/rest/api/3/issue/10001); o link humano é /browse/KEY
-        source_url = None
-        if issue.get("self"):
-            parsed = urlparse(issue["self"])
-            source_url = f"{parsed.scheme}://{parsed.netloc}/browse/{key}"
-
         flat_fields = {}
         for name, value in fields.items():
             flat = flatten_value(value)
@@ -137,10 +133,12 @@ class JiraConnector(Connector):
             project=(fields.get("project") or {}).get("key") or key.rsplit("-", 1)[0],
             assignee=display_name(fields.get("assignee")),
             actor=user.get("displayName") or user.get("name") or "jira-sync",
-            source_url=source_url,
+            source_url=_browse_url(issue.get("self"), key),
             created_at=parse_iso_datetime(fields.get("created")),
             updated_at=parse_iso_datetime(fields.get("updated")),
             resolved_at=parse_iso_datetime(fields.get("resolutiondate")),
+            epic=_epic_of(issue),
+            parent_key=(fields.get("parent") or {}).get("key"),
         )
 
     def fetch(
@@ -186,7 +184,34 @@ class JiraConnector(Connector):
                 if history:
                     ticket.history = self._history(client, base, raw, ticket, categories)
                 tickets.append(ticket)
+            if mapping.module_source == "epic":
+                self._epics_from_parents(client, base, issues, tickets)
         return tickets
+
+    def _epics_from_parents(
+        self, client: httpx.Client, base: str, issues: list[dict], tickets: list[RawTicket]
+    ) -> None:
+        """
+        Sub-tasks: o pai é uma story e o épico é o pai dela. Usa as stories que vieram
+        na busca e pede as que faltam em lotes de 100 (as que o usuário não vê não voltam).
+        """
+        by_key = {raw.get("key"): raw for raw in issues}
+        missing = sorted({
+            t.parent_key for t in tickets if t.epic is None and t.parent_key and t.parent_key not in by_key
+        })
+        for start in range(0, len(missing), PAGE_SIZE):
+            res = client.post(
+                f"{base}/rest/api/3/issue/bulkfetch",
+                json={"issueIdsOrKeys": missing[start:start + PAGE_SIZE], "fields": ["summary", "issuetype", "parent"]},
+            )
+            if not res.is_success:
+                # Jira sem busca em lote: o sub-task herda o épico do pai já gravado, se houver
+                break
+            for raw in _json(res, base).get("issues") or []:
+                by_key[raw.get("key")] = raw
+        for ticket in tickets:
+            if ticket.epic is None and ticket.parent_key in by_key:
+                ticket.epic = _epic_of(by_key[ticket.parent_key])
 
     def _search(self, client: httpx.Client, base: str, params: dict[str, Any], max_results: int) -> list[dict]:
         """Pagina a busca: /search/jql (token) no Jira Cloud atual, /search (offset) nos antigos."""
@@ -291,6 +316,36 @@ def with_updated_since(jql: str, since: datetime) -> str:
     where = where.strip()
     combined = f"({where}) AND {clause}" if where else clause
     return f"{combined} {order_by.strip()}".strip()
+
+
+def _browse_url(api_url: str | None, key: str) -> str | None:
+    """Link humano do ticket: o "self" aponta para a API (…/rest/api/3/issue/10001)."""
+    if not api_url:
+        return None
+    parsed = urlparse(api_url)
+    return f"{parsed.scheme}://{parsed.netloc}/browse/{key}"
+
+
+def _is_epic(issue: dict) -> bool:
+    """Épico pelo nível na hierarquia (1), que não depende do nome nem do idioma do site."""
+    issue_type = (issue.get("fields") or {}).get("issuetype") or {}
+    level = issue_type.get("hierarchyLevel")
+    if level is None:
+        return (issue_type.get("name") or "").strip().lower() == "epic"
+    return level == 1
+
+
+def _epic_of(issue: dict) -> EpicRef | None:
+    """O próprio ticket, se ele for um épico, ou o pai, se o pai for um épico."""
+    for candidate in (issue, (issue.get("fields") or {}).get("parent")):
+        if candidate and candidate.get("key") and _is_epic(candidate):
+            key = candidate["key"]
+            return EpicRef(
+                key=key,
+                name=(candidate.get("fields") or {}).get("summary") or key,
+                url=_browse_url(candidate.get("self") or issue.get("self"), key),
+            )
+    return None
 
 
 def _json(res: httpx.Response, base: str) -> Any:

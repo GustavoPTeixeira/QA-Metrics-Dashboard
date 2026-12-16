@@ -41,6 +41,14 @@ class StatusChange:
     category: str | None = None
     actor: str | None = None
 
+@dataclass
+class EpicRef:
+    """Épico ao qual o ticket pertence na ferramenta."""
+
+    # Chave estável do épico (ex.: SHOP-12, ADO-40): continua igual se ele for renomeado
+    key: str
+    name: str
+    url: str | None = None
 
 @dataclass
 class RawTicket:
@@ -68,7 +76,10 @@ class RawTicket:
     # Histórico completo de status, começando pelo status inicial na criação.
     # None = a ferramenta não forneceu (ou só parte dele): as transições são reconstruídas.
     history: list[StatusChange] | None = None
-
+    # Épico do ticket, quando o conector consegue descobrir (Jira, Azure DevOps)
+    epic: EpicRef | None = None
+    # Pai direto na ferramenta (ex.: a story de um sub-task, a feature de um bug no Azure)
+    parent_key: str | None = None
 
 class Connector(ABC):
     provider: ClassVar[Provider]
