@@ -20,12 +20,23 @@ def compute_scenario_id(suite_name: str, class_or_feature: str, scenario_title: 
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 class Module(Base):
+    """Parte do sistema: épico, componente, Area Path ou label, conforme o mapping da conexão."""
     __tablename__ = "modules"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     name: Mapped[str] = mapped_column(String(100))
     owner_team: Mapped[str] = mapped_column(String(100))
     parent_module_id: Mapped[str | None] = mapped_column(ForeignKey("modules.id"))
+    # Conexão dona desta parte do sistema; None = ingestão manual ou webhooks antigos
+    connection_id: Mapped[str | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="SET NULL"), index=True
+    )
+    # De onde veio: "epic", "labels" ou "field:<nome>" (a origem configurada no mapping)
+    source: Mapped[str | None] = mapped_column(String(100))
+    # Chave do épico na ferramenta (ex.: SHOP-12): acha o épico mesmo depois de renomeado
+    external_key: Mapped[str | None] = mapped_column(String(100))
+    # Link para o épico na ferramenta
+    source_url: Mapped[str | None] = mapped_column(String(1000))
 
 class Connection(Base):
     """Conexão salva com uma ferramenta (M2): credenciais cifradas + mapping do time."""

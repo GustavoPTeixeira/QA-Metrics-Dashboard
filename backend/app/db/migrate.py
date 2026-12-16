@@ -20,6 +20,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 # Revisões que um banco criado por create_all pode ter, da mais nova para a mais antiga
 _LEGACY_FINGERPRINTS = [
+    ("e6b1c4d8a2f3", lambda tables, cols: "source" in cols.get("modules", set())),
     ("d5a9b3c7e2f1", lambda tables, cols: "removed_at_source_at" in cols["issues"]),
     ("c4f8e1a2d3b5", lambda tables, cols: "webhook_secret_encrypted" in cols.get("connections", set())),
     ("b7e4d2a9c1f0", lambda tables, cols: "connections" in tables),
@@ -46,7 +47,7 @@ def upgrade_database(database_url: str) -> None:
         if "issues" in tables and "alembic_version" not in tables:
             cols = {
                 table: {c["name"] for c in inspector.get_columns(table)}
-                for table in ("issues", "connections")
+                for table in ("issues", "connections", "modules")
                 if table in tables
             }
             revision = next(rev for rev, matches in _LEGACY_FINGERPRINTS if matches(tables, cols))

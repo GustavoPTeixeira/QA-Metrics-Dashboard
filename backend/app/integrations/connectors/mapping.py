@@ -29,6 +29,14 @@ def phrase_match(key: str, value: str) -> bool:
     k = norm(key)
     return bool(k) and f" {k} " in f" {norm(value)} "
 
+def _check_source(value: str, allow_epic: bool = False) -> str:
+    """Origem de um dado no mapping: "labels", "field:<nome>" e, só na parte do sistema, "epic"."""
+    if allow_epic and value == "epic":
+        return value
+    if value != "labels" and not (value.startswith("field:") and len(value) > len("field:")):
+        options = '"epic", "labels"' if allow_epic else '"labels"'
+        raise ValueError(f'must be {options} or "field:<name>"')
+    return value
 
 class ConnectorMapping(BaseModel):
     # Status: nome do status/lista -> status canônico; depois a categoria da ferramenta
@@ -53,10 +61,11 @@ class ConnectorMapping(BaseModel):
     found_in_source: str = "labels"
     prod_values: list[str] = ["prod", "production", "escaped"]
 
-    # Módulo: label com prefixo (ex.: "module:Checkout") ou um campo
+     # Parte do sistema: o épico ("epic"), uma label com prefixo (ex.: "epic:Checkout") ou um campo
     module_source: str = "labels"
     module_label_prefix: str = "module:"
-    default_module: str = "Core"
+    # Tickets sem parte do sistema ficam neste grupo, visível na tela
+    default_module: str = "No epic"
 
     @field_validator("status_map", "status_category_map", "status_label_map", "severity_map", "type_map")
     @classmethod
@@ -64,12 +73,15 @@ class ConnectorMapping(BaseModel):
         # A ordem de inserção é mantida; chave repetida após normalizar fica com o último valor
         return {norm(k): v for k, v in value.items() if norm(k)}
 
-    @field_validator("severity_source", "found_in_source", "module_source")
+    @field_validator("severity_source", "found_in_source")
     @classmethod
     def _validate_source(cls, value: str) -> str:
-        if value != "labels" and not (value.startswith("field:") and len(value) > len("field:")):
-            raise ValueError('must be "labels" or "field:<name>"')
-        return value
+        return _check_source(value)
+
+    @field_validator("module_source")
+    @classmethod
+    def _validate_module_source(cls, value: str) -> str:
+        return _check_source(value, allow_epic=True)
 
     def merged(self, override: dict[str, Any] | None) -> ConnectorMapping:
         """Aplica o override do time: dicionários são mesclados, o resto é substituído."""
@@ -131,6 +143,22 @@ def resolve_severity(raw: RawTicket, mapping: ConnectorMapping) -> Severity | No
     return None
 
 
+def resolve_module(raw: RawTicket, mapping: ConnectorMapping) -> tuple[str | None, str | None, str | None]:
+    """Parte do sistema do ticket: (nome, chave do épico, link). Nome None = não encontrada."""
+    if mapping.module_source == "epic":
+        if raw.epic is None:
+            return None, None, None
+        return raw.epic.name.strip() or raw.epic.key, raw.epic.key, raw.epic.url
+    if mapping.module_source == "labels":
+        prefix = mapping.module_label_prefix.lower()
+        for label in raw.labels:
+            if prefix and label.lower().startswith(prefix):
+                return label[len(prefix):].strip() or None, None, None
+        return None, None, None
+    value = (raw.fields.get(mapping.module_source.removeprefix("field:")) or "").strip()
+    return value or None, None, None
+
+
 UNRESOLVED = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
 
 
@@ -184,15 +212,7 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
         else FoundIn.PR
     )
 
-    module_name = None
-    if mapping.module_source == "labels":
-        prefix = mapping.module_label_prefix.lower()
-        for label in raw.labels:
-            if prefix and label.lower().startswith(prefix):
-                module_name = label[len(prefix):].strip()
-                break
-    else:
-        module_name = (raw.fields.get(mapping.module_source.removeprefix("field:")) or "").strip()
+    module_name, module_key, module_url = resolve_module(raw, mapping)
 
     if raw.raw_type:
         issue_type = mapping.type_map.get(norm(raw.raw_type)) or IssueType.from_raw(raw.raw_type)
@@ -222,4 +242,9 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
         source_url=raw.source_url,
         labels=raw.labels,
         history=history,
+        module_key=module_key,
+        module_url=module_url,
+        module_source=mapping.module_source,
+        # Sem épico resolvido, o ticket pode herdar o do pai já gravado (ex.: webhooks)
+        parent_key=raw.parent_key if mapping.module_source == "epic" and not module_key else None,
     )

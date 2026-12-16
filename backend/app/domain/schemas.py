@@ -63,4 +63,12 @@ class IssueIngestPayload(BaseModel):
     # Histórico completo de status vindo da ferramenta, em ordem. Quando presente, substitui
     # as transições gravadas (a ferramenta é a fonte da verdade); ausente, elas são reconstruídas.
     history: list[StatusEntry] | None = None
+    # Parte do sistema (V1): chave e link do épico na ferramenta, e de onde ela veio ("epic",
+    # "labels", "field:<nome>"). Sem chave, ela é identificada pelo nome (componente, label...)
+    module_key: str | None = None
+    module_url: str | None = None
+    module_source: str | None = None
+    # Pai direto na ferramenta (ex.: a story de um sub-task). Sem épico resolvido, o ticket
+    # herda a parte do sistema do pai já gravado (webhooks não trazem a hierarquia completa)
+    parent_key: str | None = None
 
