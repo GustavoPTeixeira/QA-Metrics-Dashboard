@@ -1,0 +1,203 @@
+# QA Metrics Dashboard — Backlog & Open Decisions
+
+> Status as of 2026-11-08 · Branch: `issue-3-sonarqube-style-release`
+> v1.0.0 roadmap (Phases 0–6) is complete.
+
+---
+
+## 0. Product direction (agreed 2026-11-08)
+
+**QA first, leadership second.**
+
+1. **The app is the QA team's daily workspace** for bugs/tickets from any management tool (Jira, Trello, Azure DevOps, GitHub, …). It answers QA questions: *what's waiting for me to verify, what's about to breach SLA, is the bug count growing, where's the oldest backlog, what got reopened.*
+2. **The leadership view becomes a PDF report** generated from the same metrics engine, once the data is trustworthy. Today's executive KPIs, heatmap and Release Gate move there instead of being the home screen.
+
+Why this order: daily QA use validates the data (wrong mappings, missing tickets, bad statuses get noticed fast). The report then summarizes numbers people already trust.
+
+---
+
+## 1. Fixes already applied (uncommitted on this branch)
+
+All 53 backend tests pass (49 existing + 4 new regression tests); frontend typechecks.
+
+| # | Area | Problem | Fix |
+|---|------|---------|-----|
+| F1 | Tests / seed | Golden dataset pinned to 2026-10-26, but API tests and `app.seeds.cli` measure against `now()`. 3 tests were already failing; a fresh demo seed looked half-empty. | API tests and CLI anchor the seed at the current date. |
+| F2 | Ingestion | A ticket imported already resolved got one `None → Resolved` transition at `created_at` → **MTTR = 0h**, hiding SLA breaches. | `ingest.py` rebuilds `Open → Resolved (→ Closed)` from the provider's real timestamps. |
+| F3 | Alerts | Every webhook edit / board re-sync of an open S1 prod bug re-sent the P1 Slack alert. | Alert fires only when the ticket is created or its status changes. |
+| F4 | GitHub parser | Substring matching: `workflow` → Low severity, `product-catalog` → found in Prod. | Labels match whole words only. |
+| F5 | Metrics | "Open defects" ignored *In Progress*; card claimed `window=60d` though not windowed. | Counts Open + In Progress; card label corrected. |
+| F6 | Security | CORS `"*"` with credentials. | Origins from `CORS_ORIGINS` env var (default `http://localhost:3000`). |
+| F7 | Security | API key compared with `!=`. | `secrets.compare_digest`. |
+| F8 | API | `window_days` accepted 0 / negatives. | Bounded to 1–365. |
+| F9 | Frontend | Fast 30d/90d switching could show stale data; hardcoded backend URL in error; missing a11y labels; "≥10%" text vs backend ">10%". | Stale responses ignored; configured URL shown; `aria-pressed`/labels; text fixed. |
+
+---
+
+## 2. Decisions to make together
+
+### D1 — What does the gate's SLA rule measure?
+Labeled **"Active SLA Breaches"**, but it counts tickets *resolved late* in the last 60 days.
+- An S1 open for 3 days (target 4h) **doesn't count**.
+- One late fix 7 weeks ago **blocks every release for 60 days**.
+
+**Proposal:** gate counts *currently open* bugs past their SLA; KPI card keeps the historical count.
+
+- [ ] Agree  - [ ] Disagree  — Notes:
+
+### D2 — Does "no test data" pass the gate?
+Today: 0 executed tests → pass rate treated as 100% → `READY`.
+**Proposal:** report as `WARNING` ("no data"), SonarQube-style.
+
+- [ ] Agree  - [ ] Disagree  — Notes:
+
+### D3 — Score vs. status mismatch
+Issue #4 says `BLOCKED` = score < 70, but one failed SLA rule gives exactly 70.
+**Options:** (a) drop the score band from the spec — status comes from rules only; (b) rebalance weights.
+**Proposal:** (a). The score is informational; rules decide status.
+
+- [ ] (a)  - [ ] (b)  — Notes:
+
+### D4 — Does a Resolved-but-not-Closed S1 block the release?
+Issue #4 says yes ("status != CLOSED"); code says no (Open + In Progress only).
+**Trade-off:** Resolved often means "fixed, awaiting verification" — QA hasn't confirmed it yet.
+
+- [ ] Block on Resolved  - [ ] Only Open / In Progress  — Notes:
+
+### D5 — One source of truth for thresholds
+KPI cards: pass rate ≥ 95%, escape ≤ 5%. Gate: pass rate ≥ 98%, escape ≤ 15%.
+A card can be green while the gate blocks.
+**Proposal:** thresholds live in one backend config, served via API; frontend reads them.
+
+- [ ] Agree  - [ ] Disagree  — Values: pass rate ___ % / escape ___ % / flakiness ___ %
+
+### D6 — Which tools first?
+Jira, GitHub, Azure DevOps exist. Trello is the proposed proof that the connector abstraction works (no statuses, only lists).
+- [x] Trello  - [ ] Linear  - [ ] ClickUp  - [ ] Other: ___  — **Decided 2026-11-08**
+
+### D7 — One team or several per instance?
+Several → project/team dimension in M1 and login later.
+- [ ] One team  - [x] Several teams  — **Decided 2026-11-08:** project/team field in M1; login later
+
+### D8 — Bugs only, or all tickets?
+Decides whether the model needs a ticket type and whether views filter on it.
+- [ ] Bugs only  - [x] All tickets (bug-focused views)  — **Decided 2026-11-08:** store ticket type; QA views default to bugs
+
+### D9 — Self-hosted or hosted for others?
+Decides how carefully stored credentials must be protected (encryption at rest, key management).
+- [x] Self-hosted  - [ ] Hosted  — **Decided 2026-11-08:** saved credentials encrypted with a key from an env var
+
+---
+
+## 3. Roadmap
+
+### M1 — Foundation: any tool in
+
+Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 (connectors + mapping + Trello) complete — 77 backend tests passing.
+
+| Item | Notes |
+|------|-------|
+| ✅ Richer ticket model: `provider`, `project`, `source_url`, `issue_type`, `assignee`, `raw_status`, `labels` | Migration `a1f3c9e2b7d4` backfills provider from old key prefixes. Provider now stored, not guessed. |
+| ✅ Defect metrics count bugs only (D8) | MTTR, reopen, escape, open age, S1 count, risk, heatmap. Board still shows every ticket. |
+| ✅ Parsers fill the new fields; board links each key to the source ticket | Jira `/browse/KEY`, GitHub `html_url`, ADO `_workitems/edit/ID`. |
+| Canonical status *category* + keep raw status | ✅ raw status stored. Showing it in views is M3. |
+| ✅ Connector interface | Each tool only translates its API into a raw ticket (`fetch`, `parse_webhook`); all interpretation lives in the mapping. New tools appear in the API and UI automatically via `GET /api/connectors`. `fetch_history` deferred to M2 (history import). |
+| ✅ Team-configurable mapping | Status (by name, tool category or label), severity / found-in / module (from labels or any field, e.g. a Jira custom field), ticket type. Override sent per request. **Preview** endpoint + UI shows how tickets map and flags unmapped statuses; status mapping editable inline. |
+| ✅ Port Jira, GitHub, Azure DevOps to the interface | Jira "Closed" now maps to Closed; Open→Closed jumps record the resolution first so MTTR keeps them. GitHub "closed as not planned" → Closed, out of MTTR. ADO project name escaped in WIQL. |
+| ✅ **Trello connector** | Lists → statuses (archived = Closed). Resolution date rebuilt from list-move history (first entry into a done-like list); archived-without-done stays out of MTTR. Credentials sent in a header, never in URLs. |
+| Mapping editor for severity, type and module | Status is editable in the preview and saved with the connection (M2 slice 1); the rest is still API-only. |
+| Webhooks use the default mapping | Saved connections exist now; webhooks still need a way to say which connection they belong to (M2). |
+
+### M2 — Reliable sync
+
+Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete import), the slice 3 fixes (background sync, connection webhooks) and the slice 3 features (scheduled sync, removed at source) done — 135 backend tests passing.
+
+| Item | Notes |
+|------|-------|
+| ✅ Saved connections, secrets stored server-side | `/api/connections` (CRUD, preview, sync). Credentials encrypted with Fernet (D9); key from `CONNECTION_SECRET_KEY` or a generated key file kept next to the DB. Credentials never come back from the API; blank fields keep the saved value. If the key changes, the connection asks for credentials again instead of failing silently. Each ticket records the connection that imported it; removing a connection keeps its tickets. |
+| ✅ Ingest key out of the browser bundle | The UI calls a Next.js server route (`/api/backend/...`) that adds the key server-side. Only `connectors`/`connections` are forwarded; cross-site requests are refused. |
+| ✅ Sync status UI | Connections list: last sync time, result or error, ticket count; Sync now / Edit / Remove. Status mapping chosen in the preview is saved with the connection. |
+| ✅ Migrations run on startup | `python -m app.db.migrate`; old `create_all` databases are stamped at the matching revision, then upgraded. |
+| ✅ Pagination | Every tool pages through its API up to `SYNC_MAX_TICKETS` (default 5000) per sync; the preview still reads 50. |
+| ✅ Import change history | Jira changelog (plus `/status` categories for custom statuses), GitHub close/reopen events, Azure DevOps reporting revisions, Trello list moves and archiving. Transitions come from the tool with real dates, so MTTR and reopen are right from the first import. Where a feed hits its cap, only tickets fully covered get history; the rest keep the rebuilt transitions, and the sync result says how many. |
+| ✅ Host allowlist (SSRF) | Private, loopback, link-local and cloud-metadata addresses are refused, redirects included. Internal servers (e.g. Azure DevOps Server) go in `CONNECTOR_ALLOWED_HOSTS`. Known gap: DNS rebinding between the check and the request. |
+| ✅ No alert storm on import | A sync only pages Slack for P1s created in the last 24h or that changed since the last sync; webhooks unchanged. |
+| ✅ Background sync (fix) | Sync now answers at once and runs in the API process; the panel shows "Syncing..." and the result when it ends. One sync per connection at a time; runs cut by a restart show as interrupted. Needs a single API process (no `--workers`). |
+| ✅ Webhooks per connection (fix) | The old endpoints required `X-API-Key`, which GitHub and Jira webhooks can't send, and ignored the team mapping. Each connection now has its own URL, checked with the tool's own proof (HMAC signature for GitHub/Jira, Basic password for Azure DevOps) and mapped with the connection's mapping. Secret shown once, can be rotated or turned off; the panel shows the last call received. Trello webhooks not supported yet. Also fixed: Azure DevOps "work item updated" payloads lost the title (only changed fields were read). |
+| ✅ Scheduled automatic sync (feature, approved) | Each connection syncs on its own interval (default 30 min; 15 min to once a day, or off), set in the connection form. Automatic runs fetch only what changed since the last sync (Jira JQL `updated`, GitHub `since`, Azure DevOps WIQL `ChangedDate`, Trello last activity), with a 10-minute overlap. A full run happens on the first sync, once a day, after the mapping or filter changes, and with the "Full resync" button. Incremental runs bring Jira history; for the other tools the daily full run replaces the transitions with the real history. At most 2 syncs run at once. `SYNC_SCHEDULER=0` turns it off server-wide. |
+| ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
+| Dashboard refresh after automatic syncs | The board and KPIs reload after a sync started from the screen, not after a scheduled one; they show the new data on the next page load or window change. |
+| Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
+| Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
+
+### M3 — QA workspace (the new home screen)
+| View | Question it answers |
+|------|---------------------|
+| Awaiting verification | What's Resolved and waiting for QA? (ties to D4) |
+| SLA at risk / breached | What's about to breach, what already has? (ties to D1) |
+| Inflow vs outflow trend | Is the bug count growing or shrinking week to week? |
+| Backlog by age | Where is the oldest backlog? |
+| Reopened tickets | What got reopened, in which module, by whom? |
+| Filters: project, team, assignee, tool, time window | |
+| Every row links to the source ticket | |
+| Release readiness (gate engine #4 + endpoint #5) | Go / no-go for QA; CI can call the endpoint. Banner/drill-down/Slack (#6–#8) **paused**. |
+
+### M4 — Leadership report (PDF)
+
+**Agreed design (2026-11-08):**
+1. **Reproducible:** every report is computed with a fixed `as_of` date, so regenerating "Sprint 42, as of Nov 14" later gives the same numbers even if tickets changed since.
+2. **One design for screen and PDF:** a print-styled page of the app rendered to PDF with headless Chromium — no separate PDF template.
+3. **Saved reports:** each generated report is stored so leadership can compare period over period.
+
+| Item | Notes |
+|------|-------|
+| Report generated from the same metrics engine with a fixed `as_of` | Engine already supports `as_of` → reproducible snapshots. |
+| Sections: executive summary, today's 6 KPIs with trend vs previous period, Release Gate status, risk heatmap, top risks | Current executive components move here. |
+| Print-styled report page rendered to PDF (headless Chromium) | Reuses frontend components; one look for screen and PDF. |
+| Store generated reports | Compare period over period. |
+
+### M5 — Distribution
+| Item |
+|------|
+| Scheduled report (weekly/sprint) sent by email or Slack |
+| Resume #8: Slack alert on gate `BLOCKED` (state change only, same lesson as F3) |
+
+---
+
+## 4. Cross-cutting backlog
+
+### Trust & security
+| Item | Why |
+|------|-----|
+| Module / owner registry | Unknown modules are silently created and owned by "Core Squad". |
+| Make **Isolate in CI** real, or relabel it | Today it only flips local React state — resets on refresh, misleads users. |
+
+### Correctness & UX polish
+
+| Item | Type |
+|------|------|
+| ✅ Reopens going straight to In Progress are now counted (Resolved/Closed → Open or In Progress) | Metric bug |
+| Heatmap groups by module *name* (not unique) | Data bug |
+| Density falls back to raw defect count when module has no tests | Metric semantics |
+| Slack header text can exceed 150-char limit (long scenario titles) | Integration bug |
+| Move data fetching to SWR / TanStack Query (also fixes existing `set-state-in-effect` lint error) | Frontend |
+
+### Platform
+
+| Item |
+|------|
+| **Upgrade Next.js** — `next build` reports a known security vulnerability in 16.4.3 |
+| ✅ Run Alembic migrations on startup (M2 slice 1) |
+| ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
+| Frontend Docker image runs `next dev`; switch to `next build` + `next start` |
+| CI on PRs: pytest, `tsc --noEmit`, eslint |
+| Postgres in docker-compose |
+| Fix LF/CRLF churn with a `.gitattributes` |
+
+---
+
+## 5. Discussion notes
+
+_(fill in as we go)_
+
+-

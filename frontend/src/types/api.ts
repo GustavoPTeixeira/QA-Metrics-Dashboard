@@ -64,6 +64,151 @@ export interface BoardTicket {
   status: string;
   found_in: string;
   module_name: string;
-  provider: "Jira" | "GitHub" | "Azure DevOps";
+  // Display name da ferramenta de origem ("Jira", "GitHub", "Azure DevOps", "Trello", ...)
+  provider: string;
+  project: string | null;
+  issue_type: "Bug" | "Story" | "Task" | "Other";
+  assignee: string | null;
+  raw_status: string | null;
+  source_url: string | null;
+  labels: string[];
   created_at: string;
+  // Apagado na ferramenta ou fora do filtro da conexão: continua visível, fora das métricas
+  removed_at_source: boolean;
+}
+export type CanonicalStatus = "Open" | "In Progress" | "Resolved" | "Closed";
+
+// Campo do formulário de configuração, no formato JSON Schema que o backend gera
+export interface ConnectorConfigField {
+  title?: string;
+  type?: string;
+  format?: "password" | "email";
+  placeholder?: string;
+  anyOf?: { type?: string }[];
+}
+
+export interface ConnectorInfo {
+  provider: string;
+  label: string;
+  supports_webhooks: boolean;
+  config_schema: {
+    properties: Record<string, ConnectorConfigField>;
+    required?: string[];
+  };
+  default_mapping: {
+    status_map: Record<string, CanonicalStatus>;
+    default_status: CanonicalStatus;
+  };
+}
+
+export interface ConnectorPreviewStatus {
+  raw: string;
+  mapped: CanonicalStatus | "Mixed";
+  // "status": mapeado; "label": movido por label; "default": não mapeado
+  mapped_by: "status" | "label" | "default";
+  count: number;
+}
+
+export interface ConnectorPreview {
+  provider: string;
+  fetched: number;
+  statuses: ConnectorPreviewStatus[];
+  unmapped_statuses: string[];
+  types: Record<string, number>;
+  severities: Record<string, number>;
+  found_in: Record<string, number>;
+  modules: Record<string, number>;
+  warnings: string[];
+  statuses_available: CanonicalStatus[];
+  sample: {
+    external_key: string;
+    title: string;
+    raw_status: string | null;
+    status: CanonicalStatus;
+    severity: string;
+    issue_type: string;
+    found_in: string;
+    module_name: string;
+    source_url: string | null;
+  }[];
+}
+
+export interface ConnectorSyncResult {
+  provider: string;
+  synced_total: number;
+  created: number;
+  updated: number;
+  // Tickets com o histórico real de status; os outros têm as transições reconstruídas
+  with_history: number;
+}
+
+// Override do time sobre o mapping padrão da ferramenta
+export interface ConnectionMapping {
+  status_map?: Record<string, CanonicalStatus>;
+  [field: string]: unknown;
+}
+
+export interface SavedConnection {
+  id: string;
+  name: string;
+  provider: string;
+  provider_label: string;
+  // Sem as credenciais: elas nunca voltam do servidor
+  config: Record<string, string | null>;
+  saved_secrets: string[];
+  // false quando a chave de criptografia mudou e as credenciais precisam ser digitadas de novo
+  credentials_ok: boolean;
+  mapping: ConnectionMapping;
+  created_at: string;
+  updated_at: string;
+  ticket_count: number;
+  // Tickets apagados na ferramenta ou fora do filtro da conexão
+  removed_count: number;
+  last_sync: {
+    at: string;
+    status: "ok" | "error";
+    message: string | null;
+    total: number | null;
+    created: number | null;
+    updated: number | null;
+    // Tickets que vieram com o histórico real de status
+    with_history: number | null;
+    // "full": tudo, com histórico e checagem de removidos; "incremental": só o que mudou
+    kind: "full" | "incremental" | null;
+    // Marcados como removidos neste sync; null quando a checagem não rodou
+    removed: number | null;
+  } | null;
+  schedule: ConnectionSchedule;
+  // O mapping ou o filtro mudou: o próximo sync é completo
+  needs_full_sync: boolean;
+  // Sync em segundo plano: a tela acompanha até virar false
+  sync_running: boolean;
+  sync_started_at: string | null;
+  webhook: ConnectionWebhook;
+}
+
+export type LastSync = NonNullable<SavedConnection["last_sync"]>;
+
+export interface ConnectionSchedule {
+  // 0 = sync automático desligado para esta conexão
+  interval_minutes: number;
+  // false: SYNC_SCHEDULER=0 no servidor, só sync manual
+  scheduler_enabled: boolean;
+  next_run_at: string | null;
+}
+
+export interface ConnectionWebhook {
+  supported: boolean;
+  enabled: boolean;
+  // Relativo à URL pública da API
+  path: string;
+  last_received_at: string | null;
+  // Passo a passo para configurar na ferramenta
+  setup: string;
+}
+
+export interface ConnectionSyncStart {
+  // false: já havia um sync rodando para a conexão
+  started: boolean;
+  connection: SavedConnection;
 }

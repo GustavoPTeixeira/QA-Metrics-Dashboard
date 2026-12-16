@@ -14,12 +14,15 @@ dependencies = [
     "duckdb",
     "pydantic",
     "uvicorn",
+    # Usado em runtime pelos conectores (não só nos testes)
+    "httpx",
+    # Criptografia das credenciais das conexões salvas
+    "cryptography",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest",
-    "httpx",
 ]
 
 [tool.setuptools.packages.find]

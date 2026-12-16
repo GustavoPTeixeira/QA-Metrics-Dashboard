@@ -1,4 +1,6 @@
 import os
+import secrets
+from datetime import datetime, timezone
 from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
@@ -25,7 +27,7 @@ API_KEY_ENV = os.getenv("INGEST_API_KEY", "qa-secret-token")
 def verify_api_key(
     x_api_key: str = Header(..., description="API Key de autenticação da ingestão")
 ) -> str:
-    if x_api_key != API_KEY_ENV:
+    if not secrets.compare_digest(x_api_key, API_KEY_ENV):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing API Key",
@@ -146,10 +148,20 @@ def ingest_test_run(
 @router.post("/issue", status_code=status.HTTP_201_CREATED)
 def ingest_issue(
     payload: IssueIngestPayload,
-    response: Response = Response(),
+    response: Response,
     db: Session = Depends(get_db),
     _: str = Depends(verify_api_key),
 ) -> dict[str, Any]:
+    result = upsert_issue(db, payload)
+    if result["status"] == "updated":
+        response.status_code = status.HTTP_200_OK
+    return result
+
+
+def upsert_issue(
+    db: Session, payload: IssueIngestPayload, connection_id: str | None = None
+) -> dict[str, Any]:
+    """Cria ou atualiza o ticket e registra as transições de status. Usado pela API e pelos syncs."""
     module = (
         db.query(Module).filter(Module.name == payload.module_name).first()
     )
@@ -173,25 +185,42 @@ def ingest_issue(
         issue.found_in = payload.found_in
         issue.release_version = payload.release_version
         issue.linked_commit_sha = payload.linked_commit_sha
+        issue.module_id = module.id
+        _apply_source_context(issue, payload)
+        if connection_id:
+            issue.connection_id = connection_id
+
+        status_changed = old_status != payload.status
+        if payload.history:
+            # Histórico da ferramenta é a fonte da verdade, inclusive para as datas
+            issue.created_at = payload.created_at or issue.created_at
+            issue.resolved_at = payload.resolved_at
+            issue.closed_at = payload.closed_at
+            _replace_transitions(db, issue, payload)
+            db.commit()
+            return {"status": "updated", "issue_id": issue.id, "status_changed": status_changed}
 
         if payload.status == IssueStatus.RESOLVED and not issue.resolved_at:
             issue.resolved_at = payload.resolved_at or now
+        if payload.status == IssueStatus.CLOSED and payload.resolved_at and not issue.resolved_at:
+            issue.resolved_at = payload.resolved_at
         if payload.status == IssueStatus.CLOSED and not issue.closed_at:
             issue.closed_at = payload.closed_at or now
 
-        if old_status != payload.status:
-            transition = IssueTransition(
-                issue_id=issue.id,
-                from_status=old_status,
-                to_status=payload.status,
-                transitioned_at=now,
-                actor=payload.actor,
-            )
-            db.add(transition)
+        if status_changed:
+            for from_status, to_status, transitioned_at in _update_transitions(old_status, payload, now):
+                db.add(
+                    IssueTransition(
+                        issue_id=issue.id,
+                        from_status=from_status,
+                        to_status=to_status,
+                        transitioned_at=transitioned_at,
+                        actor=payload.actor,
+                    )
+                )
 
         db.commit()
-        response.status_code = status.HTTP_200_OK
-        return {"status": "updated", "issue_id": issue.id}
+        return {"status": "updated", "issue_id": issue.id, "status_changed": status_changed}
 
     issue = Issue(
         external_key=payload.external_key,
@@ -205,18 +234,124 @@ def ingest_issue(
         created_at=payload.created_at or now,
         resolved_at=payload.resolved_at,
         closed_at=payload.closed_at,
+        connection_id=connection_id,
     )
+    _apply_source_context(issue, payload)
     db.add(issue)
     db.flush()
 
-    transition = IssueTransition(
-        issue_id=issue.id,
-        from_status=None,
-        to_status=payload.status,
-        transitioned_at=payload.created_at or now,
-        actor=payload.actor,
-    )
-    db.add(transition)
+    if payload.history:
+        _replace_transitions(db, issue, payload)
+    else:
+        for from_status, to_status, transitioned_at in _initial_lifecycle(payload, now):
+            db.add(
+                IssueTransition(
+                    issue_id=issue.id,
+                    from_status=from_status,
+                    to_status=to_status,
+                    transitioned_at=transitioned_at,
+                    actor=payload.actor,
+                )
+            )
     db.commit()
 
-    return {"status": "created", "issue_id": issue.id}
+    return {"status": "created", "issue_id": issue.id, "status_changed": True}
+
+
+def _apply_source_context(issue: Issue, payload: IssueIngestPayload) -> None:
+    """Copia os dados da ferramenta de origem (provider, projeto, tipo, responsável, link...)."""
+    issue.provider = payload.provider.value
+    issue.project = payload.project
+    issue.issue_type = payload.issue_type.value
+    issue.assignee = payload.assignee
+    issue.raw_status = payload.raw_status
+    issue.source_url = payload.source_url
+    issue.labels = payload.labels
+    # A ferramenta mandou o ticket: ele existe lá (de novo, se tinha sido marcado como removido)
+    issue.removed_at_source_at = None
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite devolve datetimes sem fuso; tudo é gravado em UTC
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _replace_transitions(db: Session, issue: Issue, payload: IssueIngestPayload) -> None:
+    """Troca as transições gravadas pelo histórico da ferramenta; não reescreve se nada mudou."""
+    wanted = []
+    previous = None
+    for entry in payload.history or []:
+        wanted.append((previous, entry.status, _as_utc(entry.at), (entry.actor or payload.actor)[:100]))
+        previous = entry.status
+
+    existing = (
+        db.query(IssueTransition)
+        .filter(IssueTransition.issue_id == issue.id)
+        .all()
+    )
+    current = [(t.from_status, t.to_status, _as_utc(t.transitioned_at), t.actor) for t in existing]
+    # Transições no mesmo instante (ex.: Resolved e Closed juntos) não têm ordem garantida no banco
+    key = lambda t: (t[2], str(t[0]), str(t[1]), t[3])  # noqa: E731
+    if sorted(current, key=key) == sorted(wanted, key=key):
+        return
+    for transition in existing:
+        db.delete(transition)
+    db.flush()
+    for from_status, to_status, transitioned_at, actor in wanted:
+        db.add(
+            IssueTransition(
+                issue_id=issue.id,
+                from_status=from_status,
+                to_status=to_status,
+                transitioned_at=transitioned_at,
+                actor=actor,
+            )
+        )
+
+
+def _update_transitions(
+    old_status: IssueStatus, payload: IssueIngestPayload, now: datetime
+) -> list[tuple[IssueStatus, IssueStatus, datetime]]:
+    """
+    Transições de um ticket que mudou de status. Usa o timestamp real do provedor quando
+    disponível, para não distorcer o MTTR. Um salto direto Open/In Progress -> Closed com
+    data de resolução registra o Resolved antes, senão a correção sumiria do MTTR.
+    """
+    unresolved = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
+    if payload.status == IssueStatus.CLOSED and old_status in unresolved and payload.resolved_at:
+        return [
+            (old_status, IssueStatus.RESOLVED, payload.resolved_at),
+            (IssueStatus.RESOLVED, IssueStatus.CLOSED, payload.closed_at or payload.resolved_at),
+        ]
+    transitioned_at = now
+    if payload.status == IssueStatus.RESOLVED and payload.resolved_at:
+        transitioned_at = payload.resolved_at
+    elif payload.status == IssueStatus.CLOSED and payload.closed_at:
+        transitioned_at = payload.closed_at
+    return [(old_status, payload.status, transitioned_at)]
+
+
+def _initial_lifecycle(
+    payload: IssueIngestPayload, now: datetime
+) -> list[tuple[IssueStatus | None, IssueStatus, datetime]]:
+    """
+    Reconstrói o histórico de transições de um ticket que já chega resolvido/fechado
+    (ex.: sync de board). Sem isso, o ticket teria uma única transição None -> RESOLVED
+    em created_at e entraria no MTTR com 0h.
+    """
+    created_at = payload.created_at or now
+    if payload.status not in (IssueStatus.RESOLVED, IssueStatus.CLOSED):
+        return [(None, payload.status, created_at)]
+
+    steps: list[tuple[IssueStatus | None, IssueStatus, datetime]] = [
+        (None, IssueStatus.OPEN, created_at)
+    ]
+    last = IssueStatus.OPEN
+    if payload.resolved_at:
+        steps.append((last, IssueStatus.RESOLVED, payload.resolved_at))
+        last = IssueStatus.RESOLVED
+    if payload.status == IssueStatus.CLOSED:
+        steps.append((last, IssueStatus.CLOSED, payload.closed_at or payload.resolved_at or now))
+    elif last != IssueStatus.RESOLVED:
+        steps.append((last, IssueStatus.RESOLVED, now))
+    return steps

@@ -1,11 +1,15 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
 from app.db.models import Issue, IssueTransition
-from app.domain.enums import IssueStatus, Severity
-from app.domain.enums import FoundIn, IssueStatus, Severity
+from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
+
+# Métricas de defeito consideram só bugs (stories/tasks sincronizadas ficam de fora)
+# que ainda existem na ferramenta de origem
+COUNTED_DEFECT = and_(Issue.issue_type == IssueType.BUG.value, Issue.removed_at_source_at.is_(None))
 
 
 @dataclass(frozen=True)
@@ -36,7 +40,9 @@ def calculate_reopen_rate(
 
     resolution_transitions = (
         session.query(IssueTransition)
+        .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
+            COUNTED_DEFECT,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -54,11 +60,14 @@ def calculate_reopen_rate(
         return ReopenRateResult(resolved_count=0, reopened_count=0, reopen_rate=0.0)
 
     reopened_issue_ids = set()
+    # Reabrir = voltar de Resolved/Closed para trabalho, seja Open ou direto para In Progress
+    # (Trello "Ready for QA" -> "Doing", Azure DevOps "Resolved" -> "Active")
     reopen_transitions = (
         session.query(IssueTransition)
         .filter(
             IssueTransition.issue_id.in_(list(resolved_cohort.keys())),
-            IssueTransition.to_status == IssueStatus.OPEN,
+            IssueTransition.from_status.in_([IssueStatus.RESOLVED, IssueStatus.CLOSED]),
+            IssueTransition.to_status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]),
         )
         .all()
     )
@@ -94,7 +103,9 @@ def calculate_mttr_and_sla(
 
     resolved_transitions = (
         session.query(IssueTransition)
+        .join(Issue, IssueTransition.issue_id == Issue.id)
         .filter(
+            COUNTED_DEFECT,
             IssueTransition.to_status == IssueStatus.RESOLVED,
             IssueTransition.transitioned_at >= window_start,
             IssueTransition.transitioned_at <= as_of,
@@ -207,7 +218,7 @@ def calculate_escape_rate(
     window_start = as_of - timedelta(days=window_days)
     issues = (
         session.query(Issue)
-        .filter(Issue.created_at >= window_start, Issue.created_at <= as_of)
+        .filter(COUNTED_DEFECT, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
     total_defects = len(issues)
@@ -230,7 +241,12 @@ def calculate_open_defect_age(
     if as_of is None:
         as_of = datetime.now(timezone.utc)
     as_of = to_utc(as_of)
-    open_issues = session.query(Issue).filter(Issue.status == IssueStatus.OPEN).all()
+    # "Em aberto" = ainda não resolvido: inclui tickets já em andamento
+    open_issues = (
+        session.query(Issue)
+        .filter(COUNTED_DEFECT, Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]))
+        .all()
+    )
     total_open = len(open_issues)
     ages_by_severity: dict[Severity, list[float]] = {s: [] for s in Severity}
     for issue in open_issues:
@@ -245,4 +261,16 @@ def calculate_open_defect_age(
         open_count_by_severity=open_counts,
         p50_age_days=p50,
         p90_age_days=p90,
+    )
+
+def count_open_s1_production_defects(session: Session) -> int:
+    return (
+        session.query(Issue)
+        .filter(
+            COUNTED_DEFECT,
+            Issue.severity == Severity.CRITICAL,
+            Issue.found_in == FoundIn.PROD,
+            Issue.status.in_([IssueStatus.OPEN, IssueStatus.IN_PROGRESS]),
+        )
+        .count()
     )

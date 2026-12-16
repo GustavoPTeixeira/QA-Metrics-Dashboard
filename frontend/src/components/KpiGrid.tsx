@@ -117,8 +117,8 @@ export function KpiGrid({ data }: KpiGridProps) {
         <KpiCard
           title="Active Open Defects"
           value={open_defects.total_open}
-          subtitle="Unresolved issues currently in backlog"
-          sampleInfo={`window=${data.window_days}d`}
+          subtitle="Open + In Progress issues right now"
+          sampleInfo="all-time"
           status={open_defects.total_open <= 10 ? "neutral" : "warning"}
           statusLabel="Backlog"
           icon={<Bug className="w-4 h-4" />}

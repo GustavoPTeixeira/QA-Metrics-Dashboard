@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.db.models import Issue, Module
-from app.domain.enums import Severity
+from app.domain.enums import Provider, Severity
 from app.metrics.defects import (
     calculate_escape_rate,
     calculate_mttr_and_sla,
@@ -22,7 +22,7 @@ router = APIRouter(prefix="/metrics", tags=["Metrics"])
 
 @router.get("/kpis")
 def get_dashboard_kpis(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     reopen = calculate_reopen_rate(db, window_days=window_days)
@@ -70,7 +70,7 @@ def get_dashboard_kpis(
 
 @router.get("/heatmap")
 def get_dashboard_heatmap(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     db: Session = Depends(get_db),
 ):
     heatmap = calculate_severity_module_heatmap(db, window_days=window_days)
@@ -83,7 +83,7 @@ def get_dashboard_heatmap(
 
 @router.get("/quarantine")
 def get_dashboard_quarantine(
-    window_days: int = Query(60, description="Janela de análise histórica em dias"),
+    window_days: int = Query(60, ge=1, le=365, description="Janela de análise histórica em dias"),
     min_flakiness_pct: float = Query(10.0, description="Limiar mínimo de instabilidade %"),
     min_runs: int = Query(10, description="Mínimo de execuções para recomendação"),
     db: Session = Depends(get_db),
@@ -123,12 +123,11 @@ def get_dashboard_issues(
 
     result = []
     for issue, module_name in rows:
-        if issue.external_key.startswith("GH-"):
-            provider = "GitHub"
-        elif issue.external_key.startswith("ADO-"):
-            provider = "Azure DevOps"
-        else:
-            provider = "Jira"
+        # Provider vem do dado gravado; antes era adivinhado pelo prefixo da chave
+        try:
+            provider = Provider(issue.provider).display_name
+        except ValueError:
+            provider = issue.provider
 
         result.append(
             {
@@ -140,7 +139,15 @@ def get_dashboard_issues(
                 "found_in": issue.found_in.value,
                 "module_name": module_name,
                 "provider": provider,
+                "project": issue.project,
+                "issue_type": issue.issue_type,
+                "assignee": issue.assignee,
+                "raw_status": issue.raw_status,
+                "source_url": issue.source_url,
+                "labels": issue.labels or [],
                 "created_at": issue.created_at.isoformat(),
+                # Apagado na ferramenta ou fora do filtro da conexão: continua visível, fora das métricas
+                "removed_at_source": issue.removed_at_source_at is not None,
             }
         )
     return result

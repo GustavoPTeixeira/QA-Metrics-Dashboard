@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -27,7 +28,7 @@ def seeded_client():
     Base.metadata.create_all(engine)
     TestingSessionLocal = sessionmaker(bind=engine)
     with TestingSessionLocal() as session:
-        seed_database(session, seed=42)
+        seed_database(session, seed=42, base_date=datetime.now(timezone.utc))
     def override_get_db():
         session = TestingSessionLocal()
         try:

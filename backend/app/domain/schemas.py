@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from pydantic import BaseModel, Field
 
-from app.domain.enums import FoundIn, IssueStatus, Severity, TestStatus
+from app.domain.enums import FoundIn, IssueStatus, IssueType, Provider, Severity, TestStatus
 
 
 class TestAttemptPayload(BaseModel):
@@ -31,6 +31,14 @@ class TestRunIngestPayload(BaseModel):
     test_cases: list[TestCasePayload]
 
 
+class StatusEntry(BaseModel):
+    """Entrada num status canônico, com a data real registrada pela ferramenta."""
+
+    status: IssueStatus
+    at: datetime
+    actor: str | None = None
+
+
 class IssueIngestPayload(BaseModel):
     external_key: str
     title: str
@@ -44,4 +52,15 @@ class IssueIngestPayload(BaseModel):
     created_at: datetime | None = None
     resolved_at: datetime | None = None
     closed_at: datetime | None = None
+    # Contexto da ferramenta de origem; os defaults mantêm compatível quem já usa o contrato
+    provider: Provider = Provider.MANUAL
+    project: str | None = None
+    issue_type: IssueType = IssueType.BUG
+    assignee: str | None = None
+    raw_status: str | None = None
+    source_url: str | None = None
+    labels: list[str] = Field(default_factory=list)
+    # Histórico completo de status vindo da ferramenta, em ordem. Quando presente, substitui
+    # as transições gravadas (a ferramenta é a fonte da verdade); ausente, elas são reconstruídas.
+    history: list[StatusEntry] | None = None
 
