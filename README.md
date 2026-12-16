@@ -145,6 +145,8 @@ Os syncs rodam em segundo plano dentro do processo da API: rode o backend com um
 
 Cada conexão sincroniza sozinha no intervalo escolhido (padrão: 30 min; pode ser desligado). O sync automático busca só o que mudou desde o último; uma vez por dia, depois de mudar o mapping ou o filtro, e no botão "Full resync", busca tudo de novo. O sync completo marca como **removidos na origem** os tickets apagados na ferramenta ou que saíram do filtro da conexão: eles continuam no board, mas saem das métricas.
 
+O frontend roda o build de produção do Next (`next build` + `next start`), sem hot reload: para desenvolver, use a Opção 2. A URL da API usada pelo navegador (`NEXT_PUBLIC_API_URL`) é gravada no build; se mudar, rode `docker compose build frontend`.
+
 O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. Dados de demonstração só são carregados num banco vazio (`SEED_DEMO_DATA=0` para começar vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
 
 ---
@@ -189,7 +191,7 @@ Acesse o dashboard em: `http://localhost:3000`
 | `CONNECTION_SECRET_KEY` | backend | — | Chave Fernet que cifra as credenciais salvas. Sem ela, uma chave é gerada em `CONNECTION_SECRET_KEY_FILE` |
 | `CONNECTION_SECRET_KEY_FILE` | backend | `.connection_secret.key` | Onde a chave gerada fica. Faça backup junto com o banco: sem ela, as credenciais precisam ser digitadas de novo |
 | `CORS_ORIGINS` | backend | `http://localhost:3000` | Origens que podem chamar a API pelo navegador (separadas por vírgula) |
-| `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas |
+| `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas. Gravada no build (no Docker: argumento de build) |
 | `BACKEND_URL` | frontend (servidor) | `NEXT_PUBLIC_API_URL` | URL da API vista pelo servidor do Next (no Docker: `http://backend:8000`) |
 | `SYNC_MAX_TICKETS` | backend | `5000` | Máximo de tickets por sync de uma conexão |
 | `SYNC_SCHEDULER` | backend | `1` | `0` desliga o sync automático no servidor inteiro (o "Sync now" continua) |

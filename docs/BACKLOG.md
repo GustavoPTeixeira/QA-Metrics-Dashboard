@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-11-08 · Branch: `issue-3-sonarqube-style-release`
+> Status as of 2026-12-16 · Open PRs: #10 (`m2-reliable-sync`), #11 (Next.js upgrade) · Corrections below on `fix/backlog-corrections`
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -16,9 +16,9 @@ Why this order: daily QA use validates the data (wrong mappings, missing tickets
 
 ---
 
-## 1. Fixes already applied (uncommitted on this branch)
+## 1. Review fixes (applied, commit `5fe433c`)
 
-All 53 backend tests pass (49 existing + 4 new regression tests); frontend typechecks.
+At the time: 53 backend tests passing (49 existing + 4 new regression tests); frontend typechecks.
 
 | # | Area | Problem | Fix |
 |---|------|---------|-----|
@@ -106,7 +106,7 @@ Branch: `m1-connector-foundation`. ✅ = done. Slice 1 (data model) and slice 2 
 | ✅ Port Jira, GitHub, Azure DevOps to the interface | Jira "Closed" now maps to Closed; Open→Closed jumps record the resolution first so MTTR keeps them. GitHub "closed as not planned" → Closed, out of MTTR. ADO project name escaped in WIQL. |
 | ✅ **Trello connector** | Lists → statuses (archived = Closed). Resolution date rebuilt from list-move history (first entry into a done-like list); archived-without-done stays out of MTTR. Credentials sent in a header, never in URLs. |
 | Mapping editor for severity, type and module | Status is editable in the preview and saved with the connection (M2 slice 1); the rest is still API-only. |
-| Webhooks use the default mapping | Saved connections exist now; webhooks still need a way to say which connection they belong to (M2). |
+| ✅ Webhooks use the team mapping | Done in M2: each connection has its own webhook URL, mapped with the connection's mapping. The old `/api/webhooks/{tool}` endpoints (deprecated) still use the default mapping. |
 
 ### M2 — Reliable sync
 
@@ -126,7 +126,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Webhooks per connection (fix) | The old endpoints required `X-API-Key`, which GitHub and Jira webhooks can't send, and ignored the team mapping. Each connection now has its own URL, checked with the tool's own proof (HMAC signature for GitHub/Jira, Basic password for Azure DevOps) and mapped with the connection's mapping. Secret shown once, can be rotated or turned off; the panel shows the last call received. Trello webhooks not supported yet. Also fixed: Azure DevOps "work item updated" payloads lost the title (only changed fields were read). |
 | ✅ Scheduled automatic sync (feature, approved) | Each connection syncs on its own interval (default 30 min; 15 min to once a day, or off), set in the connection form. Automatic runs fetch only what changed since the last sync (Jira JQL `updated`, GitHub `since`, Azure DevOps WIQL `ChangedDate`, Trello last activity), with a 10-minute overlap. A full run happens on the first sync, once a day, after the mapping or filter changes, and with the "Full resync" button. Incremental runs bring Jira history; for the other tools the daily full run replaces the transitions with the real history. At most 2 syncs run at once. `SYNC_SCHEDULER=0` turns it off server-wide. |
 | ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
-| Dashboard refresh after automatic syncs | The board and KPIs reload after a sync started from the screen, not after a scheduled one; they show the new data on the next page load or window change. |
+| ✅ Dashboard refresh after automatic syncs (fix) | While the tab is visible the dashboard checks the connections every 60 s (and again when the tab comes back). When a scheduled sync ends or a webhook arrives, the board, KPIs and connections panel reload on their own. |
 | Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
 | Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
 
@@ -177,10 +177,11 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | Item | Type |
 |------|------|
 | ✅ Reopens going straight to In Progress are now counted (Resolved/Closed → Open or In Progress) | Metric bug |
-| Heatmap groups by module *name* (not unique) | Data bug |
-| Density falls back to raw defect count when module has no tests | Metric semantics |
-| Slack header text can exceed 150-char limit (long scenario titles) | Integration bug |
-| Move data fetching to SWR / TanStack Query (also fixes existing `set-state-in-effect` lint error) | Frontend |
+| ✅ Heatmap has one row per module (id), not per name. A repeated name shows the team, e.g. "Checkout (Payments)" and "Checkout (Mobile)"; same name and team adds a short id | Data bug |
+| ✅ Density is `null` ("n/a") when a module has no test scenarios, instead of the raw defect count | Metric semantics |
+| ✅ Slack header cut at 150 characters with "…" (section text at 3,000), so long scenario titles no longer get the whole alert refused | Integration bug |
+| ✅ `set-state-in-effect` lint error fixed without a new library: the dashboard derives its loading state and only sets state when a request ends; eslint is clean | Frontend |
+| Optional: SWR / TanStack Query, if more screens need a shared cache or polling | Frontend |
 
 ### Platform
 
@@ -189,10 +190,10 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Upgrade Next.js 16.4.3 → 16.4.6: fixes 7 moderate advisories (incl. GHSA-pc58-hwjq-p385, response injection in self-hosted apps that forward fetched responses, which applies to the `/api/backend` proxy). `npm audit fix` also cleared the dev-tooling ones (critical `cross-spawn` on Windows, `minimatch`, `typescript-eslint`); `npm audit` reports 0 |
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
-| Frontend Docker image runs `next dev`; switch to `next build` + `next start` |
-| CI on PRs: pytest, `tsc --noEmit`, eslint |
+| ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. Image steps checked outside Docker; `docker compose up --build` not run yet (no Docker on the dev machine) |
+| ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. First run when the branch is pushed |
 | Postgres in docker-compose |
-| Fix LF/CRLF churn with a `.gitattributes` |
+| ✅ `.gitattributes`: LF everywhere (CRLF only for `.bat`/`.cmd`/`.ps1`), images binary. The repo already stored LF, so no file content changed |
 
 ---
 
