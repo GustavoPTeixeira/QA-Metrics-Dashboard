@@ -20,6 +20,29 @@ class AlertMessage:
     slack_payload: dict[str, Any]
 
 
+# Limites do Slack: acima deles o Slack recusa a mensagem inteira (invalid_blocks)
+SLACK_HEADER_MAX_CHARS = 150
+SLACK_SECTION_MAX_CHARS = 3000
+
+
+def _utf16_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _fit_slack_text(text: str, limit: int) -> str:
+    """Corta o texto no limite do Slack e termina com "…".
+
+    Conta em unidades UTF-16 (um emoji vale 2), que nunca é menor que a
+    contagem de caracteres: o resultado fica dentro do limite nas duas contagens.
+    """
+    if _utf16_len(text) <= limit:
+        return text
+    cut = text
+    while cut and _utf16_len(cut) > limit - 1:
+        cut = cut[:-1]
+    return cut.rstrip() + "…"
+
+
 def _build_slack_block_payload(
     title: str, summary: str, severity: str, channel: str
 ) -> dict[str, Any]:
@@ -33,14 +56,14 @@ def _build_slack_block_payload(
                 "type": "header",
                 "text": {
                     "type": "plain_text",
-                    "text": f"{emoji} {title}",
+                    "text": _fit_slack_text(f"{emoji} {title}", SLACK_HEADER_MAX_CHARS),
                 },
             },
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": summary,
+                    "text": _fit_slack_text(summary, SLACK_SECTION_MAX_CHARS),
                 },
             },
         ],

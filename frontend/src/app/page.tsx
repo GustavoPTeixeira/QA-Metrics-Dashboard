@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import {
   API_BASE_URL,
@@ -10,6 +10,7 @@ import {
   fetchDashboardKPIs,
   fetchQuarantineCandidates,
 } from "@/lib/api";
+import { useSourceChanges } from "@/lib/useSourceChanges";
 import {
   BoardTicket,
   DashboardKPIsResponse,
@@ -22,65 +23,89 @@ import { RiskHeatmap } from "@/components/RiskHeatmap";
 import { QuarantineTable } from "@/components/QuarantineTable";
 import { BoardExplorer } from "@/components/BoardExplorer";
 
+interface DashboardData {
+  kpis: DashboardKPIsResponse;
+  heatmap: HeatmapResponse;
+  quarantine: QuarantineCandidate[];
+  tickets: BoardTicket[];
+}
+
+interface LoadResult {
+  healthy: boolean;
+  // null quando a carga falhou: a tela mantém os dados anteriores
+  data: DashboardData | null;
+  error: string | null;
+}
+
+async function loadDashboard(days: number): Promise<LoadResult> {
+  const healthy = await checkApiHealth();
+  if (!healthy) {
+    return {
+      healthy,
+      data: null,
+      error: `Cannot reach FastAPI backend at ${API_BASE_URL}. Make sure uvicorn is running.`,
+    };
+  }
+  try {
+    const [kpis, heatmap, quarantine, tickets] = await Promise.all([
+      fetchDashboardKPIs(days),
+      fetchDashboardHeatmap(days),
+      fetchQuarantineCandidates(days),
+      fetchBoardTickets(25),
+    ]);
+    return { healthy, data: { kpis, heatmap, quarantine, tickets }, error: null };
+  } catch (err) {
+    return {
+      healthy,
+      data: null,
+      error: err instanceof Error ? err.message : "Failed to load telemetry data.",
+    };
+  }
+}
+
 export default function DashboardPage() {
   const [windowDays, setWindowDays] = useState<number>(60);
-  const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  // Cada incremento pede uma nova carga (Refresh, sync pela tela, sync agendado, webhook)
+  const [reloadCount, setReloadCount] = useState(0);
+  // Avisa o painel de conexões que um sync agendado ou webhook mudou os dados
+  const [sourceChanges, setSourceChanges] = useState(0);
 
-  const [kpis, setKpis] = useState<DashboardKPIsResponse | null>(null);
-  const [heatmap, setHeatmap] = useState<HeatmapResponse | null>(null);
-  const [quarantine, setQuarantine] = useState<QuarantineCandidate[]>([]);
-  const [tickets, setTickets] = useState<BoardTicket[]>([]);
+  const [data, setData] = useState<DashboardData | null>(null);
+  // Resultado da última carga concluída e de qual pedido ela era
+  const [settled, setSettled] = useState<(Omit<LoadResult, "data"> & { key: string }) | null>(null);
 
-  // Descarta respostas de requisições antigas quando o usuário troca a janela rapidamente
-  const latestRequest = useRef(0);
-
-  const loadDashboardData = useCallback(async (days: number) => {
-    const requestId = ++latestRequest.current;
-    const isStale = () => requestId !== latestRequest.current;
-    setIsLoading(true);
-    setError(null);
-
-    const healthy = await checkApiHealth();
-    if (isStale()) return;
-    setApiHealthy(healthy);
-
-    if (!healthy) {
-      setError(
-        `Cannot reach FastAPI backend at ${API_BASE_URL}. Make sure uvicorn is running.`
-      );
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const [kpisData, heatmapData, quarantineData, ticketsData] =
-        await Promise.all([
-          fetchDashboardKPIs(days),
-          fetchDashboardHeatmap(days),
-          fetchQuarantineCandidates(days),
-          fetchBoardTickets(25),
-        ]);
-      if (isStale()) return;
-
-      setKpis(kpisData);
-      setHeatmap(heatmapData);
-      setQuarantine(quarantineData);
-      setTickets(ticketsData);
-    } catch (err) {
-      if (isStale()) return;
-      setError(
-        err instanceof Error ? err.message : "Failed to load telemetry data."
-      );
-    } finally {
-      if (!isStale()) setIsLoading(false);
-    }
-  }, []);
+  const requestKey = `${windowDays}:${reloadCount}`;
+  const isLoading = settled?.key !== requestKey;
+  const apiHealthy = settled?.healthy ?? null;
+  const error = isLoading ? null : settled?.error ?? null;
 
   useEffect(() => {
-    loadDashboardData(windowDays);
-  }, [windowDays, loadDashboardData]);
+    // Descarta a resposta se o pedido mudou antes dela chegar (troca rápida de janela)
+    let cancelled = false;
+    loadDashboard(windowDays).then((result) => {
+      if (cancelled) return;
+      if (result.data) setData(result.data);
+      setSettled({ key: requestKey, healthy: result.healthy, error: result.error });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [windowDays, requestKey]);
+
+  const reload = useCallback(() => setReloadCount((n) => n + 1), []);
+
+  // Sync agendado ou webhook: atualiza board, KPIs e o painel de conexões sem recarregar a página
+  useSourceChanges(
+    useCallback(() => {
+      setReloadCount((n) => n + 1);
+      setSourceChanges((n) => n + 1);
+    }, [])
+  );
+
+  const kpis = data?.kpis ?? null;
+  const heatmap = data?.heatmap ?? null;
+  const quarantine = data?.quarantine ?? [];
+  const tickets = data?.tickets ?? [];
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
@@ -89,7 +114,7 @@ export default function DashboardPage() {
         onWindowChange={setWindowDays}
         apiHealthy={apiHealthy}
         isLoading={isLoading}
-        onRefresh={() => loadDashboardData(windowDays)}
+        onRefresh={reload}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -131,7 +156,8 @@ export default function DashboardPage() {
 
               <BoardExplorer
                 tickets={tickets}
-                onSyncComplete={() => loadDashboardData(windowDays)}
+                onSyncComplete={reload}
+                sourceChanges={sourceChanges}
               />
             </>
           )

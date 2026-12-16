@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -22,7 +23,8 @@ class ModuleRiskMetric:
     defect_count: int
     risk_score: int
     test_scenario_count: int
-    defect_density: float
+    # None = módulo sem cenários de teste: a densidade não é calculável (exibir "n/a")
+    defect_density: float | None
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,8 @@ class RiskAndDensityResult:
 class HeatmapResult:
     modules: list[str]
     severities: list[str]
-    matrix: dict[str, dict[str, int]]  # module_name -> {severity_name: count}
+    # rótulo do módulo -> {severity_name: count}; o rótulo é único (ver _module_labels)
+    matrix: dict[str, dict[str, int]]
 
 @dataclass(frozen=True)
 class ReleaseGateCheck:
@@ -103,8 +106,9 @@ def calculate_risk_and_density(
         total_global_risk += risk_score
 
         test_count = len(scenarios_per_module[m.id])
-        # Densidade = defeitos / tamanho do módulo (ou total de testes)
-        density = round(defect_count / test_count, 2) if test_count > 0 else float(defect_count)
+        # Densidade = defeitos / cenários de teste do módulo. Sem cenários não há
+        # denominador: None ("n/a") em vez do total bruto, que parecia uma densidade alta.
+        density = round(defect_count / test_count, 2) if test_count > 0 else None
 
         module_metrics.append(
             ModuleRiskMetric(
@@ -135,32 +139,55 @@ def calculate_severity_module_heatmap(
     as_of = _to_utc(as_of)
     window_start = as_of - timedelta(days=window_days)
 
-    modules = session.query(Module).order_by(Module.name.asc()).all()
+    modules = (
+        session.query(Module)
+        .order_by(Module.name.asc(), Module.owner_team.asc(), Module.id.asc())
+        .all()
+    )
     issues = (
         session.query(Issue)
         .filter(COUNTED_DEFECT, Issue.created_at >= window_start, Issue.created_at <= as_of)
         .all()
     )
 
-    module_names = [m.name for m in modules]
+    # Uma linha por módulo (id), não por nome: dois times podem ter um "Checkout"
+    labels = _module_labels(modules)
+    module_labels = [labels[m.id] for m in modules]
     severity_names = [s.value for s in Severity]
 
     # Inicializa a matriz com zeros
     matrix: dict[str, dict[str, int]] = {
-        m_name: {s_name: 0 for s_name in severity_names} for m_name in module_names
+        label: {s_name: 0 for s_name in severity_names} for label in module_labels
     }
 
-    module_id_to_name = {m.id: m.name for m in modules}
     for issue in issues:
-        m_name = module_id_to_name.get(issue.module_id)
-        if m_name and issue.severity.value in matrix[m_name]:
-            matrix[m_name][issue.severity.value] += 1
+        label = labels.get(issue.module_id)
+        if label and issue.severity.value in matrix[label]:
+            matrix[label][issue.severity.value] += 1
 
     return HeatmapResult(
-        modules=module_names,
+        modules=module_labels,
         severities=severity_names,
         matrix=matrix,
     )
+
+
+def _module_labels(modules: list[Module]) -> dict[str, str]:
+    """Rótulo único por módulo (id -> rótulo) para exibir na tela.
+
+    Nome sozinho quando não se repete; "Nome (time)" quando se repete; e, se
+    ainda empatar (mesmo nome e mesmo time), um trecho do id no fim.
+    """
+    name_counts = Counter(m.name for m in modules)
+    labels = {
+        m.id: m.name if name_counts[m.name] == 1 else f"{m.name} ({m.owner_team})"
+        for m in modules
+    }
+    label_counts = Counter(labels.values())
+    for m in modules:
+        if label_counts[labels[m.id]] > 1:
+            labels[m.id] = f"{labels[m.id]} #{m.id[:8]}"
+    return labels
 
 def evaluate_release_gate(
     session: Session,

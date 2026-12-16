@@ -29,6 +29,8 @@ import { ConnectionWebhook } from "./ConnectionWebhook";
 
 interface ConnectionsPanelProps {
   onSyncComplete: () => void;
+  // Muda quando um sync agendado ou webhook trouxe dados novos
+  sourceChanges: number;
 }
 
 // Enquanto algum sync roda, a lista é recarregada neste intervalo
@@ -97,7 +99,7 @@ function Schedule({ connection }: { connection: SavedConnection }) {
   );
 }
 
-export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
+export function ConnectionsPanel({ onSyncComplete, sourceChanges }: ConnectionsPanelProps) {
   const [connectors, setConnectors] = useState<ConnectorInfo[] | null>(null);
   const [connections, setConnections] = useState<SavedConnection[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -148,6 +150,14 @@ export function ConnectionsPanel({ onSyncComplete }: ConnectionsPanelProps) {
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load connections."));
   }, [applyList]);
+
+  // Sync agendado ou webhook: mostra o novo "Last sync" sem esperar uma ação na tela
+  const seenChanges = useRef(sourceChanges);
+  useEffect(() => {
+    if (sourceChanges === seenChanges.current) return;
+    seenChanges.current = sourceChanges;
+    reload();
+  }, [sourceChanges, reload]);
 
   const anyRunning = connections.some((c) => c.sync_running);
   useEffect(() => {
