@@ -186,7 +186,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 
 | Item |
 |------|
-| **Upgrade Next.js** — `next build` reports a known security vulnerability in 16.4.3 |
+| ✅ Upgrade Next.js 16.4.3 → 16.4.6: fixes 7 moderate advisories (incl. GHSA-pc58-hwjq-p385, response injection in self-hosted apps that forward fetched responses, which applies to the `/api/backend` proxy). `npm audit fix` also cleared the dev-tooling ones (critical `cross-spawn` on Windows, `minimatch`, `typescript-eslint`); `npm audit` reports 0 |
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
 | Frontend Docker image runs `next dev`; switch to `next build` + `next start` |
