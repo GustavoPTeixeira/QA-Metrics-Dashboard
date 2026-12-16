@@ -14,6 +14,50 @@
 
 Why this order: daily QA use validates the data (wrong mappings, missing tickets, bad statuses get noticed fast). The report then summarizes numbers people already trust.
 
+**Core idea (agreed 2026-12-16):** one place where the QA team sees, from each ticket's creation date and status history, **which tickets are recurring, which are new, and in which parts of the system (epics) the problems concentrate**, new or recurring.
+
+---
+
+## 0.1 V1 plan (agreed 2026-12-16)
+
+**Runs on an internal server** (private network, self-hosted as in D9). **Later:** integration with Docker, Kubernetes and Jenkins (scope to define).
+
+### Definitions
+- **New:** created inside the selected period and not recurring.
+- **Recurring:** either of the two below. A ticket created in the period that is also recurring counts as recurring.
+  - **Reopened:** the same ticket came back after Resolved/Closed. Detected from the imported status history.
+  - **Repeated:** a new ticket about a problem that already happened, as marked by the team in the tool: a "duplicates"-type link (Jira, Azure DevOps) or a label, configurable per connection. No automatic text-similarity matching in V1.
+- **Part of the system:** the epic by default. Each connection can choose epic, component, Area Path or label instead. Trello has no epics, so it uses a label there.
+- **Tickets:** bugs by default, with a filter to see other types.
+
+### V1 items
+V1 = what M1 and M2 already deliver, plus:
+
+| # | Item | Status |
+|---|------|--------|
+| 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Not started |
+| 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Not started |
+| 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type) | Not started |
+| 4 | **Remove from the screen:** test pass rate, flakiness, quarantine table and "Isolate in CI"; executive KPIs and the severity heatmap. **Delete** the unused risk score and defect density | Not started |
+| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
+| 6 | Run the Docker Compose stack for real (CI job) | Not started |
+
+### Out of V1
+- **Release Gate:** frozen (no screen). D1–D5 no longer block V1.
+- **Test metrics backend** (test runs, flakiness, quarantine): kept but unused; may return with Jenkins as a source of test results.
+- **Executive KPIs** (MTTR/SLA, escape rate, open defects, severity heatmap): leave the home screen; candidates for the PDF report (M4).
+- **Slack alerts:** unchanged; revisit with M5.
+- **"Awaiting verification" and "SLA at risk" views:** moved after V1.
+
+### What "internal server" means for V1
+- **Database:** SQLite with a single API process is enough. Postgres moves to the Kubernetes track: pods can't share a SQLite file, and more than one replica needs a shared database.
+- **No login:** anyone on the network can open the dashboard and manage connections; saved credentials are never shown. Revisit before wider access.
+- **SSRF guard stays on:** internal addresses are refused unless listed in `CONNECTOR_ALLOWED_HOSTS`. This matters more on an internal network.
+
+After V1: the rest of M3, the PDF report (M4), distribution (M5), and Docker / Kubernetes / Jenkins.
+
+Release tag (proposal): `v2.0.0`, because `v1.0.0` already tags the original executive dashboard.
+
 ---
 
 ## 1. Review fixes (applied, commit `5fe433c`)
@@ -35,6 +79,8 @@ At the time: 53 backend tests passing (49 existing + 4 new regression tests); fr
 ---
 
 ## 2. Decisions to make together
+
+> D1–D5 are about the Release Gate, which is frozen for V1 (2026-12-16). They come back with the gate.
 
 ### D1 — What does the gate's SLA rule measure?
 Labeled **"Active SLA Breaches"**, but it counts tickets *resolved late* in the last 60 days.
@@ -128,19 +174,22 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
 | ✅ Dashboard refresh after automatic syncs (fix) | While the tab is visible the dashboard checks the connections every 60 s (and again when the tab comes back). When a scheduled sync ends or a webhook arrives, the board, KPIs and connections panel reload on their own. |
 | Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
-| Real login | The dashboard has no users yet: anyone who can open it can manage connections. Fine for a self-hosted tool on a private network; needed before exposing it. |
+| Real login | The dashboard has no users yet: anyone who can open it can manage connections. **Not in V1** (internal server, decided 2026-12-16); needed before exposing it. |
 
 ### M3 — QA workspace (the new home screen)
 | View | Question it answers |
 |------|---------------------|
+| **V1:** New vs recurring (reopened + repeated), by period | What's new, what keeps coming back? |
+| **V1:** Epics with the most problems | Where do new and recurring problems concentrate? |
+| **V1:** Recurring and new ticket lists, with filters | Which tickets, from which tool, team and epic? |
 | Awaiting verification | What's Resolved and waiting for QA? (ties to D4) |
 | SLA at risk / breached | What's about to breach, what already has? (ties to D1) |
 | Inflow vs outflow trend | Is the bug count growing or shrinking week to week? |
 | Backlog by age | Where is the oldest backlog? |
-| Reopened tickets | What got reopened, in which module, by whom? |
+| Reopened tickets: by whom | Who reopened it? (the list itself is in V1) |
 | Filters: project, team, assignee, tool, time window | |
 | Every row links to the source ticket | |
-| Release readiness (gate engine #4 + endpoint #5) | Go / no-go for QA; CI can call the endpoint. Banner/drill-down/Slack (#6–#8) **paused**. |
+| Release readiness (gate engine #4 + endpoint #5) | **Frozen for V1.** Go / no-go for QA; CI can call the endpoint. Banner/drill-down/Slack (#6–#8) paused. |
 
 ### M4 — Leadership report (PDF)
 
@@ -170,7 +219,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | Item | Why |
 |------|-----|
 | Module / owner registry | Unknown modules are silently created and owned by "Core Squad". |
-| Make **Isolate in CI** real, or relabel it | Today it only flips local React state — resets on refresh, misleads users. |
+| **Isolate in CI**: leaves the screen in V1 with the quarantine table | It only flipped local React state. Can come back for real with Jenkins. |
 
 ### Correctness & UX polish
 
@@ -192,7 +241,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
 | ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. Image steps checked outside Docker; `docker compose up --build` not run yet (no Docker on the dev machine) |
 | ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. First run when the branch is pushed |
-| Postgres in docker-compose |
+| Postgres in docker-compose: after V1, with the Kubernetes track (SQLite is enough on one internal server) |
 | ✅ `.gitattributes`: LF everywhere (CRLF only for `.bat`/`.cmd`/`.ps1`), images binary. The repo already stored LF, so no file content changed |
 
 ---
