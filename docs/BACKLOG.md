@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty, in review (#21)
+> Status as of 2026-12-17 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep in review (#22) · Next: `v2.0.0-beta.1` pre-release for outside testers
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -46,6 +46,8 @@ Why this order: daily QA use validates the data (wrong mappings, missing tickets
 - **Delivery:** one pull request for the whole stage, at the end.
 
 ### V1 items
+V1 ships as `v2.0.0` (the `v1.0.0` tag is the earlier executive dashboard). First outside test: pre-release `v2.0.0-beta.1`, with [`BETA-TESTING.md`](BETA-TESTING.md) and a **Beta feedback** issue form. It is also how item 5 gets checked against real accounts.
+
 V1 = what M1 and M2 already deliver, plus:
 
 | # | Item | Status |
@@ -54,7 +56,7 @@ V1 = what M1 and M2 already deliver, plus:
 | 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Done (#16) |
 | 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | Done (#17) |
 | 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen | Done (#18) |
-| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
+| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens; the `v2.0.0-beta.1` outside test covers it |
 | 6 | **Docker Compose in CI:** every PR builds the images, starts the stack and checks the API, the screen, the connections proxy, a restart and an empty start (`scripts/compose-smoke.sh`) | Done (#19) |
 
 ### Out of V1

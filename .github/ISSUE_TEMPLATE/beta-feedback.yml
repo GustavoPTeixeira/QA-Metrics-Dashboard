@@ -1,0 +1,59 @@
+name: "🧪 Beta feedback"
+description: "Tell us how the v2.0.0 beta worked with your tool"
+title: "[Beta] "
+labels: ["beta feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing! The steps are in [docs/BETA-TESTING.md](https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard/blob/main/docs/BETA-TESTING.md).
+        **Never paste a token.** Blur confidential ticket titles in screenshots.
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Tool
+      options:
+        - Jira Cloud
+        - Azure DevOps
+        - GitHub
+        - Trello
+        - None (it didn't get that far)
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What did you do?
+      description: The steps, in order.
+      placeholder: "1. Opened Connections\n2. Filled in the Jira form\n3. Clicked Preview mapping"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Error messages and screenshots help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server logs (optional)
+      description: "Output of `docker compose logs backend --tail 200`. Read it before pasting."
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      value: v2.0.0-beta.1
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and Docker version
+      placeholder: "Windows 11, Docker Desktop 4.x"
