@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Botão "Run workflow" na aba Actions: roda o CI em qualquer branch sem precisar de push
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -56,3 +58,12 @@ jobs:
       - run: npx next typegen && npx tsc --noEmit
       - run: npm run lint
       - run: npm run build
+
+  compose:
+    name: Docker Compose (build, start, smoke test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      # Sobe a stack num projeto à parte e confere API, tela, proxy, reinício e começo vazio
+      - run: bash scripts/compose-smoke.sh

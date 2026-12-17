@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-17, branch `v1-cleanup` (V1 stage 4, not merged into `main` yet).
+> As of 2026-12-17, branch `v1-compose-ci` (Docker Compose CI job, not merged into `main` yet).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
@@ -160,6 +160,7 @@ Here SHOP-104 was deleted in Jira and a Full resync ran. The ticket stays on the
 
 **Operations**
 - `docker compose up --build` starts everything; data lives in a volume.
+- Every PR builds the Docker images, starts the stack and checks the API, the screen, the connections proxy, a restart and an empty start (`scripts/compose-smoke.sh`). The same script can check a server before installing: it uses its own project name and stops if ports 8000 or 3000 are busy.
 - Database migrations run on startup; demo data only loads into an empty database. It includes reopened, repeated and duplicate bugs, so every part of the home screen has something to show.
 
 ---
