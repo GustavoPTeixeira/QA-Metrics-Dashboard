@@ -114,7 +114,7 @@ def get_dashboard_issues(
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     rows = (
-        db.query(Issue, Module.name)
+        db.query(Issue, Module.name, Module.source_url)
         .join(Module, Issue.module_id == Module.id)
         .order_by(Issue.created_at.desc())
         .limit(limit)
@@ -122,7 +122,7 @@ def get_dashboard_issues(
     )
 
     result = []
-    for issue, module_name in rows:
+    for issue, module_name, module_url in rows:
         # Provider vem do dado gravado; antes era adivinhado pelo prefixo da chave
         try:
             provider = Provider(issue.provider).display_name
@@ -138,6 +138,8 @@ def get_dashboard_issues(
                 "status": issue.status.value,
                 "found_in": issue.found_in.value,
                 "module_name": module_name,
+                # Link da parte do sistema na ferramenta (ex.: o épico), quando houver
+                "module_url": module_url,
                 "provider": provider,
                 "project": issue.project,
                 "issue_type": issue.issue_type,

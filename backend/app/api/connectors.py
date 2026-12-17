@@ -23,7 +23,7 @@ from app.integrations.connectors import (
     normalize,
     resolve_status,
 )
-from app.integrations.connectors.mapping import resolve_severity
+from app.integrations.connectors.mapping import resolve_module, resolve_severity
 
 router = APIRouter(prefix="/connectors", tags=["Connectors"])
 
@@ -179,6 +179,8 @@ def build_preview(connector: Connector, raw_tickets: list[RawTicket], mapping: C
     unmapped = sorted(r["raw"] for r in status_rows.values() if r["mapped_by"] == "default")
     type_counts = Counter(t.issue_type.value for t in normalized)
     severity_counts = Counter(t.severity.value for t in normalized)
+    # Sem parte do sistema na ferramenta: esses tickets vão para o grupo padrão ("No epic")
+    without_module = sum(1 for raw in raw_tickets if resolve_module(raw, mapping)[0] is None)
 
     warnings = []
     if unmapped:
@@ -195,6 +197,11 @@ def build_preview(connector: Connector, raw_tickets: list[RawTicket], mapping: C
         warnings.append(
             f"No severity was found on any ticket; all default to {mapping.default_severity.value}."
         )
+    if normalized and without_module == len(normalized):
+        warnings.append(
+            f'None of these tickets has a part of the system, so all of them go to "{mapping.default_module}". '
+            'Check "Part of the system from".'
+        )
 
     return {
         "provider": connector.provider.value,
@@ -205,6 +212,8 @@ def build_preview(connector: Connector, raw_tickets: list[RawTicket], mapping: C
         "severities": dict(severity_counts),
         "found_in": dict(Counter(t.found_in.value for t in normalized)),
         "modules": dict(Counter(t.module_name for t in normalized).most_common(10)),
+        "without_module": without_module,
+        "default_module": mapping.default_module,
         "warnings": warnings,
         "statuses_available": [s.value for s in IssueStatus],
         "sample": [
@@ -246,6 +255,7 @@ def list_connectors() -> list[dict[str, Any]]:
             "supports_webhooks": c.supports_webhooks,
             "config_schema": c.config_model.model_json_schema(),
             "default_mapping": c.default_mapping().model_dump(mode="json"),
+            "module_sources": [{"value": value, "label": text} for value, text in c.module_sources],
         }
         for c in CONNECTORS.values()
     ]

@@ -88,6 +88,8 @@ class Connector(ABC):
     supports_webhooks: ClassVar[bool] = False
     # O histórico vem junto na mesma busca (barato): o sync incremental também traz
     history_on_incremental: ClassVar[bool] = False
+    # Origens da parte do sistema que a tela oferece: (valor no mapping, rótulo); a primeira é o padrão
+    module_sources: ClassVar[tuple[tuple[str, str], ...]] = (("labels", "Label with prefix"),)
 
     @abstractmethod
     def default_mapping(self) -> ConnectorMapping:

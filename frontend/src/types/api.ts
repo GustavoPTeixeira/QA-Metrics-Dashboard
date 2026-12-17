@@ -64,6 +64,8 @@ export interface BoardTicket {
   status: string;
   found_in: string;
   module_name: string;
+  // Link da parte do sistema na ferramenta (ex.: o épico), quando houver
+  module_url: string | null;
   // Display name da ferramenta de origem ("Jira", "GitHub", "Azure DevOps", "Trello", ...)
   provider: string;
   project: string | null;
@@ -98,7 +100,12 @@ export interface ConnectorInfo {
   default_mapping: {
     status_map: Record<string, CanonicalStatus>;
     default_status: CanonicalStatus;
+    module_source: string;
+    module_label_prefix: string;
+    default_module: string;
   };
+  // Origens da parte do sistema que a ferramenta oferece; a primeira é o padrão
+  module_sources: { value: string; label: string }[];
 }
 
 export interface ConnectorPreviewStatus {
@@ -118,6 +125,9 @@ export interface ConnectorPreview {
   severities: Record<string, number>;
   found_in: Record<string, number>;
   modules: Record<string, number>;
+  // Tickets sem parte do sistema na ferramenta: vão para o grupo padrão (default_module)
+  without_module: number;
+  default_module: string;
   warnings: string[];
   statuses_available: CanonicalStatus[];
   sample: {
@@ -145,6 +155,9 @@ export interface ConnectorSyncResult {
 // Override do time sobre o mapping padrão da ferramenta
 export interface ConnectionMapping {
   status_map?: Record<string, CanonicalStatus>;
+  // Parte do sistema: "epic", "labels" (com o prefixo abaixo) ou "field:<nome>"
+  module_source?: string;
+  module_label_prefix?: string;
   [field: string]: unknown;
 }
 

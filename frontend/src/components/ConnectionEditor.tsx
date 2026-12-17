@@ -29,6 +29,12 @@ interface ConnectionEditorProps {
 
 const STATUS_OPTIONS: CanonicalStatus[] = ["Open", "In Progress", "Resolved", "Closed"];
 
+// De onde vem a parte do sistema ("epic", "labels" ou "field:<nome>") e o prefixo das labels
+interface ModuleChoice {
+  source: string;
+  prefix: string;
+}
+
 const INPUT_CLASS =
   "w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500";
 
@@ -63,6 +69,8 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
       : {}
   );
   const [overrides, setOverrides] = useState<Record<string, Record<string, CanonicalStatus>>>({});
+  // Parte do sistema escolhida na tela; ausente, vale a salva ou a padrão da ferramenta
+  const [moduleEdits, setModuleEdits] = useState<Record<string, ModuleChoice>>({});
   const [previews, setPreviews] = useState<Record<string, ConnectorPreview>>({});
 
   const [busy, setBusy] = useState<"preview" | "save" | null>(null);
@@ -76,7 +84,16 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
   const config = configs[provider] ?? {};
   const statusOverrides = overrides[provider] ?? {};
   const preview = previews[provider];
-  const pendingChanges = Object.keys(statusOverrides).length;
+  const defaults = connector.default_mapping;
+  const savedModule: ModuleChoice = {
+    source: existing?.mapping.module_source ?? defaults.module_source,
+    prefix: existing?.mapping.module_label_prefix ?? defaults.module_label_prefix,
+  };
+  const moduleChoice = moduleEdits[provider] ?? savedModule;
+  const usesLabels = moduleChoice.source === "labels";
+  const moduleChanged =
+    moduleChoice.source !== savedModule.source || (usesLabels && moduleChoice.prefix.trim() !== savedModule.prefix);
+  const pendingChanges = Object.keys(statusOverrides).length + (moduleChanged ? 1 : 0);
   const required = new Set(connector.config_schema.required ?? []);
   const savedSecrets = new Set(existing?.saved_secrets ?? []);
   const teamStatuses = new Set(Object.keys(existing?.mapping.status_map ?? {}).map(normStatus));
@@ -91,17 +108,33 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
       })
     );
 
+  // Só o que difere do padrão da ferramenta fica no mapping do time
+  const moduleMapping = (): ConnectionMapping => {
+    const result: ConnectionMapping = {};
+    if (moduleChoice.source !== defaults.module_source) result.module_source = moduleChoice.source;
+    const prefix = moduleChoice.prefix.trim();
+    if (usesLabels && prefix !== defaults.module_label_prefix) result.module_label_prefix = prefix;
+    return result;
+  };
+
   const mappingBody = (): ConnectionMapping | undefined => {
     if (!pendingChanges) return undefined;
-    const saved = existing?.mapping ?? {};
-    return { ...saved, status_map: { ...(saved.status_map ?? {}), ...statusOverrides } };
+    // O mapping salvo é substituído: sai a parte do sistema antiga e entra a escolhida
+    const saved = { ...(existing?.mapping ?? {}) };
+    delete saved.module_source;
+    delete saved.module_label_prefix;
+    return { ...saved, ...moduleMapping(), status_map: { ...(saved.status_map ?? {}), ...statusOverrides } };
   };
 
   const runPreview = async () => {
     setBusy("preview");
     setError(null);
     try {
-      const tryout = pendingChanges ? { status_map: statusOverrides } : undefined;
+      // No preview a escolha vai explícita: ela vale por cima do mapping salvo da conexão
+      const moduleTryout = moduleChanged
+        ? { module_source: moduleChoice.source, module_label_prefix: moduleChoice.prefix.trim() || defaults.module_label_prefix }
+        : {};
+      const tryout = pendingChanges ? { ...moduleTryout, status_map: statusOverrides } : undefined;
       const result = existing
         ? await previewConnection(existing.id, { config: configBody(), mapping: tryout })
         : await previewConnector(provider, { config: configBody(), mapping: tryout });
@@ -164,9 +197,18 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
     setOverrides((prev) => ({ ...prev, [provider]: { ...prev[provider], [raw]: status } }));
   };
 
+  const setModuleChoice = (change: Partial<ModuleChoice>) => {
+    setModuleEdits((prev) => ({ ...prev, [provider]: { ...moduleChoice, ...change } }));
+  };
+
   const bugCount = preview?.types.Bug ?? 0;
   const nameId = `connection-name-${existing?.id ?? "new"}`;
   const intervalId = `connection-interval-${existing?.id ?? "new"}`;
+  const moduleSourceId = `connection-${existing?.id ?? "new"}-${provider}-module-source`;
+  const modulePrefixId = `connection-${existing?.id ?? "new"}-${provider}-module-prefix`;
+  const moduleOptions = connector.module_sources.some((s) => s.value === moduleChoice.source)
+    ? connector.module_sources
+    : [...connector.module_sources, { value: moduleChoice.source, label: moduleChoice.source }];
   // Intervalo definido pela API fora das opções da tela continua selecionável
   const intervalOptions = SYNC_INTERVALS.some((i) => i.minutes === syncInterval)
     ? SYNC_INTERVALS
@@ -276,6 +318,44 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
             </div>
           );
         })}
+        <div className="space-y-1">
+          <label htmlFor={moduleSourceId} className="block text-[11px] font-medium text-slate-400">
+            Part of the system from
+          </label>
+          <select
+            id={moduleSourceId}
+            value={moduleChoice.source}
+            onChange={(e) => setModuleChoice({ source: e.target.value })}
+            className={INPUT_CLASS}
+          >
+            {moduleOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.value === defaults.module_source ? `${option.label} (default)` : option.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-[11px] text-slate-500">Tickets without it go to &quot;{defaults.default_module}&quot;.</p>
+        </div>
+        {usesLabels && (
+          <div className="space-y-1">
+            <label htmlFor={modulePrefixId} className="block text-[11px] font-medium text-slate-400">
+              Label prefix<span className="text-rose-400"> *</span>
+            </label>
+            <input
+              id={modulePrefixId}
+              required
+              maxLength={50}
+              placeholder={defaults.module_label_prefix}
+              value={moduleChoice.prefix}
+              onChange={(e) => setModuleChoice({ prefix: e.target.value })}
+              className={INPUT_CLASS}
+            />
+            <p className="text-[11px] text-slate-500">
+              e.g. &quot;{moduleChoice.prefix.trim() || defaults.module_label_prefix}Checkout&quot; puts the ticket in
+              Checkout.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -355,6 +435,30 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
               <CheckCircle2 className="w-3.5 h-3.5" /> Every status is mapped.
             </p>
           )}
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase text-slate-400">Part of the system</p>
+            <ul aria-label="Part of the system" className="flex flex-wrap gap-1.5">
+              {Object.entries(preview.modules).map(([moduleName, count]) => (
+                <li
+                  key={moduleName}
+                  className={`px-2 py-0.5 rounded border text-[11px] ${
+                    moduleName === preview.default_module
+                      ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
+                      : "border-slate-700 bg-slate-900 text-slate-300"
+                  }`}
+                >
+                  {moduleName} <span className="font-mono text-slate-500">{count}</span>
+                </li>
+              ))}
+            </ul>
+            {preview.without_module > 0 && (
+              <p className="text-[11px] text-slate-500">
+                {preview.without_module} of {preview.fetched} tickets have no part of the system in {connector.label}{" "}
+                and go to &quot;{preview.default_module}&quot;.
+              </p>
+            )}
+          </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">

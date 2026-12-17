@@ -55,6 +55,7 @@ class GitHubConnector(Connector):
     label = "GitHub Issues"
     config_model = GitHubConfig
     supports_webhooks = True
+    module_sources = (("labels", "Label with prefix"), ("field:milestone", "Milestone"))
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(

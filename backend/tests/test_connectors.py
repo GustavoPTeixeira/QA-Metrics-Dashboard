@@ -348,6 +348,34 @@ def test_preview_reports_unmapped_statuses_and_applies_team_override(client):
     assert client.get("/api/metrics/issues").json() == []
 
 
+def test_connectors_offer_part_of_the_system_sources_and_preview_counts_tickets_without_one(client):
+    connectors = {c["provider"]: c for c in client.get("/api/connectors").json()}
+    sources = {provider: [s["value"] for s in c["module_sources"]] for provider, c in connectors.items()}
+    assert sources == {
+        "jira": ["epic", "field:components", "labels"],
+        "azure-devops": ["epic", "field:area", "labels"],
+        "github": ["labels", "field:milestone"],
+        "trello": ["labels"],
+    }
+    # O padrão de cada ferramenta é a primeira opção do seletor
+    assert all(c["default_mapping"]["module_source"] == sources[p][0] for p, c in connectors.items())
+
+    # Só o primeiro cartão tem label "epic:"; os outros 3 ficam em "No epic"
+    preview = client.post("/api/connectors/trello/preview", json={"config": TRELLO_CONFIG}, headers=API_HEADERS).json()
+    assert (preview["without_module"], preview["default_module"]) == (3, "No epic")
+    assert preview["modules"] == {"No epic": 3, "Checkout": 1}
+    assert not any("part of the system" in w for w in preview["warnings"])
+
+    # Prefixo que nenhum cartão usa: todos ficam sem parte do sistema e o preview avisa
+    preview = client.post(
+        "/api/connectors/trello/preview",
+        json={"config": TRELLO_CONFIG, "mapping": {"module_label_prefix": "area:"}},
+        headers=API_HEADERS,
+    ).json()
+    assert preview["without_module"] == 4
+    assert any("part of the system" in w for w in preview["warnings"])
+
+
 def test_sync_imports_trello_tickets_with_lifecycle_and_is_idempotent(client):
     body = {"config": TRELLO_CONFIG, "mapping": {"status_map": {"Blocked": "In Progress"}}}
     first = client.post("/api/connectors/trello/sync", json=body, headers=API_HEADERS).json()
