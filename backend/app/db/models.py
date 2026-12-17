@@ -113,6 +113,10 @@ class Issue(Base):
     )
     # Apagado na ferramenta ou fora do filtro da conexão: continua visível, mas sai das métricas
     removed_at_source_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Repetido (V1, etapa 2): label do time que marcou o ticket como repetição de um problema anterior
+    recurring_label: Mapped[str | None] = mapped_column(String(100))
+    # Links de duplicata com outros tickets da ferramenta: [{"key": "SHOP-12", "is_copy": true}]
+    duplicate_links: Mapped[list[dict] | None] = mapped_column(JSON)
 
 class IssueTransition(Base):
     __tablename__ = "issue_transitions"

@@ -39,6 +39,15 @@ class StatusEntry(BaseModel):
     actor: str | None = None
 
 
+class DuplicateLink(BaseModel):
+    """Link de duplicata com outro ticket da mesma ferramenta, como o time marcou."""
+
+    # Chave do outro ticket (ex.: SHOP-12); ele pode não estar no dashboard
+    key: str
+    # True quando este ticket é a cópia do outro
+    is_copy: bool
+
+
 class IssueIngestPayload(BaseModel):
     external_key: str
     title: str
@@ -71,4 +80,7 @@ class IssueIngestPayload(BaseModel):
     # Pai direto na ferramenta (ex.: a story de um sub-task). Sem épico resolvido, o ticket
     # herda a parte do sistema do pai já gravado (webhooks não trazem a hierarquia completa)
     parent_key: str | None = None
-
+    # Repetido (V1, etapa 2): label do time que marca o ticket como repetição e links de
+    # duplicata. duplicate_links None = a ferramenta não mandou os links: ficam os gravados
+    recurring_label: str | None = None
+    duplicate_links: list[DuplicateLink] | None = None

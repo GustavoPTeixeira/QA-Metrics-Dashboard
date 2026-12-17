@@ -323,6 +323,10 @@ def _apply_source_context(issue: Issue, payload: IssueIngestPayload) -> None:
     issue.raw_status = payload.raw_status
     issue.source_url = payload.source_url
     issue.labels = payload.labels
+    issue.recurring_label = payload.recurring_label[:100] if payload.recurring_label else None
+    if payload.duplicate_links is not None:
+        # Sem links no payload (ex.: webhook), ficam os do último sync
+        issue.duplicate_links = [link.model_dump() for link in payload.duplicate_links]
     # A ferramenta mandou o ticket: ele existe lá (de novo, se tinha sido marcado como removido)
     issue.removed_at_source_at = None
 

@@ -51,6 +51,17 @@ class EpicRef:
     url: str | None = None
 
 @dataclass
+class TicketLink:
+    """Link do ticket com outro da mesma ferramenta (ex.: duplicata), como o time marcou."""
+
+    # Tipo do link na ferramenta (ex.: "Duplicate"); o mapping escolhe quais marcam repetição
+    link_type: str
+    # Chave do outro ticket, no formato do external_key (ex.: SHOP-12, ADO-40)
+    other_key: str
+    # Sentido do link: True quando este ticket é a cópia ("duplicates" no Jira, "Duplicate Of" no Azure)
+    is_copy: bool
+
+@dataclass
 class RawTicket:
     """Ticket como a ferramenta o descreve, ainda sem interpretação."""
 
@@ -80,6 +91,8 @@ class RawTicket:
     epic: EpicRef | None = None
     # Pai direto na ferramenta (ex.: a story de um sub-task, a feature de um bug no Azure)
     parent_key: str | None = None
+    # Links com outros tickets. None = a ferramenta não mandou (ex.: webhook): ficam os gravados
+    links: list[TicketLink] | None = None
 
 class Connector(ABC):
     provider: ClassVar[Provider]

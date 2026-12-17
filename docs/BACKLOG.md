@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-16 · Open PRs: #10 (`m2-reliable-sync`), #11 (Next.js upgrade) · Corrections below on `fix/backlog-corrections`
+> Status as of 2026-12-17 · V1 stage 1 done (#13, #14, #15) · Stage 2 in progress
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -30,13 +30,21 @@ Why this order: daily QA use validates the data (wrong mappings, missing tickets
 - **Part of the system:** the epic by default. Each connection can choose epic, component, Area Path or label instead. Trello has no epics, so it uses a label there.
 - **Tickets:** bugs by default, with a filter to see other types.
 
+### New vs recurring rules (agreed 2026-12-17)
+- **When a ticket counts:** a reopened ticket on the reopen date; a repeated ticket on the date it was created. Each ticket counts once in the period totals. The weekly trend applies the same rule to each week.
+- **How the team marks a repeat:** a "Duplicate" link (Jira, Azure DevOps) or the label `recurring` (every tool). Both are configurable per connection.
+- **Link direction:** when both tickets are in the dashboard, the newer one is the repeat. Otherwise the direction of the link decides.
+- **Duplicate of a bug that was still open** when the copy was created: the same problem reported twice. It is neither new nor recurring and is counted apart as a duplicate report. A ticket with the label always counts as repeated.
+- **Period:** the last 30 days by default. Weeks run Monday to Sunday, in UTC.
+- **Open:** bugs open now, whatever the period.
+
 ### V1 items
 V1 = what M1 and M2 already deliver, plus:
 
 | # | Item | Status |
 |---|------|--------|
-| 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Not started |
-| 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Not started |
+| 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Done (#13, #14, #15) |
+| 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | In progress |
 | 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type) | Not started |
 | 4 | **Remove from the screen:** test pass rate, flakiness, quarantine table and "Isolate in CI"; executive KPIs and the severity heatmap. **Delete** the unused risk score and defect density | Not started |
 | 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
