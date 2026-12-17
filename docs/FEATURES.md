@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-17, branch `v1-home-screen` (V1 stage 3, not merged into `main` yet).
+> As of 2026-12-17, branch `v1-cleanup` (V1 stage 4, not merged into `main` yet).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
@@ -160,7 +160,7 @@ Here SHOP-104 was deleted in Jira and a Full resync ran. The ticket stays on the
 
 **Operations**
 - `docker compose up --build` starts everything; data lives in a volume.
-- Database migrations run on startup; demo data only loads into an empty database.
+- Database migrations run on startup; demo data only loads into an empty database. It includes reopened, repeated and duplicate bugs, so every part of the home screen has something to show.
 
 ---
 
@@ -178,5 +178,4 @@ Interactive docs at `/docs` on the API (`http://localhost:8000/docs`).
 - Connectors are tested against fakes built from each tool's documentation, not against real accounts yet.
 - The home screen filters one team at a time and doesn't compare with the previous period.
 - Repeats count only when the team marks them; similar tickets aren't matched automatically.
-- The demo data has few recurring bugs and no repeats or duplicate reports.
 - The board shows the latest 25 tickets, without filters.

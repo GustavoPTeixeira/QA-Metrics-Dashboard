@@ -1,17 +1,28 @@
 # QA Metrics Dashboard
 
-> **Strategic Engineering Quality Governance Platform for Historical Defect Tracking & Test Telemetry**  
-> *Specification Ref: QA-GOV-2026-v1.0 • Release: v1.0.0*
+> **New and recurring bugs from Jira, Azure DevOps, GitHub and Trello**  
+> *Release: v1.0.0*
 
 ## 🎯 Visão Geral
-O **QA Metrics Dashboard** é uma plataforma de governança de qualidade open-source projetada para transformar dados brutos de bug trackers (**Jira Cloud**, **GitHub Issues**, **Azure DevOps Boards**) e de execuções de testes em CI/CD (JUnit, Allure, Playwright, Pytest) em insights acionáveis para liderança técnica (VPs, Diretores, Quality Leads).
+O **QA Metrics Dashboard** é o espaço de trabalho do time de QA para os bugs que chegam de várias ferramentas (**Jira Cloud**, **GitHub Issues**, **Azure DevOps Boards** e **Trello**). A partir da data de criação e do histórico de status de cada ticket, a tela inicial responde a 3 perguntas:
+1. **O que é novo:** quais bugs apareceram no período.
+2. **O que voltou:** quais bugs são recorrentes, porque foram reabertos ou porque o time marcou como repetição de um problema anterior (label ou link de duplicata).
+3. **Onde os problemas se concentram:** em quais epics, ou em outras partes do sistema, aparecem mais bugs novos e recorrentes.
 
-A plataforma responde a 5 perguntas críticas:
-1. **MTTR & Idade de Defeitos:** Com que rapidez triamos e corrigimos bugs por severidade?
-2. **Taxa de Reabertura (Cohort-Based):** Nossas correções estão gerando regressões?
-3. **Pass Rate Final vs. Flakiness Index:** Os desenvolvedores podem confiar nos sinais dos testes automatizados?
-4. **Densidade de Defeitos por Módulo:** Quais subsistemas da aplicação concentram o maior risco?
-5. **Escape Rate:** Quais defeitos escaparam para produção?
+As métricas executivas da v1.0.0 (MTTR e SLA, taxa de reabertura, pass rate, flakiness, escape rate e heatmap de severidade) saíram da tela. Elas continuam na API, junto com a ingestão de execuções de testes do CI, para o futuro relatório em PDF para a liderança.
+
+A tela está descrita em [`docs/FEATURES.md`](docs/FEATURES.md), e o plano e as decisões em [`docs/BACKLOG.md`](docs/BACKLOG.md).
+
+---
+
+## 🧭 V1 (em andamento)
+Próxima versão, voltada ao time de QA e pensada para rodar num servidor interno.
+- [x] **Etapa 1, epic em cada ticket:** epic pai no Jira, hierarquia até o Epic no Azure DevOps, label no Trello e label ou milestone no GitHub. Cada conexão escolhe a origem (#13 a #15)
+- [x] **Etapa 2, novo vs recorrente:** reabertos (pelo histórico de status) e repetidos (label ou link de duplicata), com métricas por período e por epic na API (#16)
+- [x] **Etapa 3, nova tela inicial:** filtros, contadores, tendência semanal, epics com mais problemas e listas de tickets (#17)
+- [x] **Etapa 4, limpeza:** sai o código das seções antigas, e os dados de demonstração ganham bugs repetidos e duplicados (#18)
+- [ ] Conectores testados em contas reais (Jira, GitHub, Azure DevOps e Trello)
+- [ ] Stack do Docker Compose rodando num job de CI
 
 ---
 
@@ -51,7 +62,7 @@ A plataforma responde a 5 perguntas críticas:
 - [x] Escape Rate (Defeitos encontrados em produção)
 - [x] Taxa de Passagem de Testes (First Attempt vs Final Pass)
 - [x] Flakiness Index e Regra de Quarentena de Testes ("Hall of Shame")
-- [x] Defect Risk Score & Densidade de Defeitos por Módulo (com Matriz Heatmap)
+- [x] Defect Risk Score & Densidade de Defeitos por Módulo (com Matriz Heatmap) *(risk score e densidade saíram na V1; o heatmap continua na API)*
 - [x] 100% de cobertura de testes unitários nas métricas
 
 ### Fase 3: API REST (FastAPI), Métricas & Ingestão Idempotente
@@ -70,11 +81,11 @@ A plataforma responde a 5 perguntas críticas:
 ### Fase 4: Dashboard UI (Frontend)
 - [x] Setup da aplicação Next.js (App Router, TypeScript, Tailwind CSS v4, Lucide Icons)
 - [x] Cliente HTTP tipado (`src/lib/api.ts`) com busca paralela (`Promise.all`) e verificação de saúde da API
-- [x] Linha de 6 KPIs Executivos (`KpiGrid.tsx` e `KpiCard.tsx`) com tamanho de amostra `(n)` e avaliação de SLA
-- [x] Heatmap de Risco (`RiskHeatmap.tsx`): Matriz colorimétrica Severidade × Módulo
-- [x] Tabela interativa de Quarentena ("Hall of Shame" em `QuarantineTable.tsx`) com isolamento em 1 clique
+- [x] Linha de 6 KPIs Executivos (`KpiGrid.tsx` e `KpiCard.tsx`) com tamanho de amostra `(n)` e avaliação de SLA *(saiu na V1)*
+- [x] Heatmap de Risco (`RiskHeatmap.tsx`): Matriz colorimétrica Severidade × Módulo *(saiu na V1)*
+- [x] Tabela interativa de Quarentena ("Hall of Shame" em `QuarantineTable.tsx`) com isolamento em 1 clique *(saiu na V1)*
 - [x] Explorador de Boards e Conector Interativo (`BoardExplorer.tsx`) para Jira Cloud, GitHub Issues e Azure DevOps
-- [x] Filtro temporal dinâmico no cabeçalho (`Header.tsx` com janelas de 30, 60, 90 e 120 dias)
+- [x] Filtro temporal dinâmico no cabeçalho (`Header.tsx` com janelas de 30, 60, 90 e 120 dias) *(saiu na V1; o período agora fica na linha de filtros da tela)*
 
 ### Fase 5: Integrações Reais & Alertas
 - [x] Conectores e Adapters para Webhooks e APIs do **Jira Cloud**, **GitHub Issues** e **Azure DevOps Boards** (`app/integrations/connectors.py`)
@@ -98,10 +109,12 @@ A API do backend fornece contratos tipados e documentados automaticamente pelo S
 | Método | Endpoint | Descrição | Autenticação |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Health check da API | Pública |
-| `GET` | `/api/metrics/kpis` | Métricas executivas com janela configurável (`?window_days=60`) | Pública |
-| `GET` | `/api/metrics/heatmap` | Matriz de densidade de defeitos (Módulo x Severidade) | Pública |
-| `GET` | `/api/metrics/quarantine` | Testes instáveis recomendados para quarentena (Hall of Shame) | Pública |
+| `GET` | `/api/metrics/kpis` | Métricas executivas com janela configurável (`?window_days=60`). Sem tela; fica para o relatório em PDF | Pública |
+| `GET` | `/api/metrics/heatmap` | Bugs por módulo e severidade (matriz). Sem tela; fica para o relatório em PDF | Pública |
+| `GET` | `/api/metrics/quarantine` | Testes instáveis recomendados para quarentena (Hall of Shame). Sem tela; fica para o relatório em PDF | Pública |
 | `GET` | `/api/metrics/issues` | Lista unificada de tickets (Jira, GitHub, Azure DevOps, Trello) | Pública |
+| `GET` | `/api/metrics/recurrence` | Novos, recorrentes, duplicados e abertos no período, por semana e por epic (`?from=&to=&type=&connection_id=&module_id=`) | Pública |
+| `GET` | `/api/metrics/recurrence/tickets` | Os tickets por trás de cada número (`?kind=` `new`, `recurring` ou `duplicate`), em páginas | Pública |
 | `GET` | `/api/connectors` | Ferramentas suportadas, formulário de configuração e mapping padrão | Pública |
 | `POST` | `/api/connectors/{tool}/preview` | Mostra como os tickets seriam mapeados, sem gravar | `X-API-Key` |
 | `GET` `POST` | `/api/connections` | Conexões salvas (credenciais cifradas, nunca devolvidas) | `X-API-Key` |
@@ -126,8 +139,8 @@ Documentação interativa disponível localmente em: `http://localhost:8000/docs
 | :--- | :--- | :--- |
 | **Backend** | Python 3.14+, FastAPI, SQLAlchemy 2.0, Pydantic v2 | API de ingestão de alta performance e tipagem forte |
 | **Banco de Dados** | SQLite (Dev/Testes), DuckDB / PostgreSQL (Prod/Analytics) | Suporte a queries OLAP rápidas e persistência confiável |
-| **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide | Dashboard analítico executivo |
-| **Integrações** | Jira Cloud REST API, GitHub API, Azure DevOps WIQL, Slack Block Kit | Automação de governança e resposta a incidentes |
+| **Frontend** | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide | Tela do time de QA: bugs novos e recorrentes |
+| **Integrações** | Jira Cloud REST API, GitHub API, Azure DevOps WIQL, Trello API, Slack Block Kit | Automação de governança e resposta a incidentes |
 | **Infra & Testes** | Docker Compose, Pytest, TestClient | TDD com Golden Dataset e deploy reproduzível |
 
 ---

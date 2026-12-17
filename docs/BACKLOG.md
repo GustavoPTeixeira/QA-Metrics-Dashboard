@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 stages 1 and 2 done (#13–#16) · Stage 3 done, in review (#17)
+> Status as of 2026-12-17 · V1 stages 1–3 done (#13–#17) · Stage 4 done, in review (#18)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -53,7 +53,7 @@ V1 = what M1 and M2 already deliver, plus:
 | 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Done (#13, #14, #15) |
 | 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Done (#16) |
 | 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | Done (#17) |
-| 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen (today it has 1 recurring bug and no repeats) | Not started |
+| 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen | Done (#18) |
 | 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
 | 6 | Run the Docker Compose stack for real (CI job) | Not started |
 

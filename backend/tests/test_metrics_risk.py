@@ -8,7 +8,6 @@ from app.domain.enums import FoundIn, IssueStatus, Severity
 from app.seeds.generator import seed_database
 from app.metrics.defects import count_open_s1_production_defects
 from app.metrics.risk import (
-    calculate_risk_and_density,
     calculate_severity_module_heatmap,
     evaluate_release_gate,
 )
@@ -28,41 +27,6 @@ def empty_session():
     with Session(engine) as session:
         yield session
 
-def test_calculate_risk_and_density(seeded_session):
-    window_end = datetime(2026, 10, 26, 12, 0, 0, tzinfo=timezone.utc)
-    result = calculate_risk_and_density(seeded_session, window_days=60, as_of=window_end)
-    assert result.total_risk_score > 0
-    assert len(result.module_metrics) == 5
-    for mod in result.module_metrics:
-        assert mod.defect_count >= 0
-        assert mod.risk_score >= 0
-        if mod.test_scenario_count > 0:
-            assert mod.defect_density >= 0.0
-        else:
-            assert mod.defect_density is None
-def test_density_is_none_for_module_without_test_scenarios(empty_session):
-    now = datetime(2026, 10, 26, 12, 0, 0, tzinfo=timezone.utc)
-    empty_session.add(Module(id="mod-1", name="checkout", owner_team="Payments"))
-    for i in range(3):
-        empty_session.add(
-            Issue(
-                id=f"iss-{i}",
-                external_key=f"KAN-{i}",
-                title="Bug without tests",
-                severity=Severity.HIGH,
-                status=IssueStatus.OPEN,
-                found_in=FoundIn.PR,
-                module_id="mod-1",
-                created_at=now,
-            )
-        )
-    empty_session.commit()
-    result = calculate_risk_and_density(empty_session, window_days=14, as_of=now)
-    (mod,) = result.module_metrics
-    assert mod.defect_count == 3
-    assert mod.test_scenario_count == 0
-    # Antes era 3.0 (o total bruto), que parecia uma densidade altíssima
-    assert mod.defect_density is None
 def test_heatmap_keeps_modules_with_the_same_name_apart(empty_session):
     now = datetime(2026, 10, 26, 12, 0, 0, tzinfo=timezone.utc)
     empty_session.add_all([
