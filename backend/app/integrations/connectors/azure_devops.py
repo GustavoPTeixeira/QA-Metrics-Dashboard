@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.domain.enums import IssueStatus, IssueType, Provider, Severity
 from app.integrations.connectors.base import (
     Connector,
+    EpicRef,
     RawTicket,
     StatusChange,
     basic_auth_password_matches,
@@ -24,6 +25,8 @@ from app.integrations.connectors.mapping import ConnectorMapping
 BATCH_SIZE = 200
 # Teto do feed de revisões; além disso as transições são reconstruídas
 MAX_REVISION_BATCHES = 500
+# Níveis acima do item até o Epic (Task > Story > Feature > Epic, com folga para níveis customizados)
+MAX_PARENT_LEVELS = 5
 
 
 class AzureDevOpsConfig(BaseModel):
@@ -65,7 +68,8 @@ class AzureDevOpsConnector(Connector):
                 "low": Severity.LOW,
             },
             default_type=IssueType.BUG,
-            module_source="field:area",
+            # Parte do sistema: o Epic acima do item; Area Path ("field:area") e tags continuam como opção
+            module_source="epic",
         )
 
     webhook_setup = (
@@ -105,11 +109,8 @@ class AzureDevOpsConnector(Connector):
         if area_path:
             flat_fields["area"] = area_path.split("\\")[-1].strip()
 
-        html_link = ((resource.get("_links") or {}).get("html") or {}).get("href")
-        api_url = resource.get("url") or ""
-        if not html_link and "/_apis/" in api_url:
-            # https://dev.azure.com/org/_apis/wit/workItems/42 -> https://dev.azure.com/org/_workitems/edit/42
-            html_link = f"{api_url.split('/_apis/')[0]}/_workitems/edit/{work_item_id}"
+        html_link = _html_link(resource, work_item_id)
+        parent_id = _parent_id(fields)
 
         tags = str(fields.get("System.Tags") or "")
         actor = display_name(fields.get("System.ChangedBy") or fields.get("System.CreatedBy"))
@@ -132,6 +133,9 @@ class AzureDevOpsConnector(Connector):
                 fields.get("Microsoft.VSTS.Common.ResolvedDate")
                 or fields.get("Microsoft.VSTS.Common.ClosedDate")
             ),
+            # Um Epic é a parte do sistema dele; os demais itens sobem até o Epic no sync
+            epic=_epic_ref(work_item_id, fields, html_link),
+            parent_key=f"ADO-{parent_id}" if parent_id else None,
         )
 
     def fetch(
@@ -186,10 +190,13 @@ class AzureDevOpsConnector(Connector):
                 items.extend(batch_res.json().get("value", []))
 
             revisions = self._revisions(client, org, project_path) if history else None
+            known = self._ancestors(client, org, items) if mapping.module_source == "epic" else None
 
         tickets = []
         for item in items:
             ticket = self.parse_webhook({"resource": item})
+            if known is not None:
+                ticket.epic = _epic_above(item, known)
             if revisions is not None:
                 ticket.history = _history(ticket, revisions.get(item.get("id"), []))
             tickets.append(ticket)
@@ -224,6 +231,81 @@ class AzureDevOpsConnector(Connector):
                 return by_id
             params = {**params, "continuationToken": token}
         return None
+
+    def _ancestors(self, client: httpx.Client, org: str, items: list[dict]) -> dict[int, dict]:
+        """
+        Os itens buscados mais os pais deles até o Epic, um nível por vez, em lotes de 200.
+        Busca na organização (o Epic pode estar em outro projeto); pais que não voltam ficam de fora.
+        """
+        known = {item["id"]: item for item in items if item.get("id") is not None}
+        level = list(known.values())
+        for _ in range(MAX_PARENT_LEVELS):
+            parents = {_parent_id(i.get("fields") or {}) for i in level if not _is_epic(i.get("fields") or {})}
+            missing = sorted(p for p in parents if p is not None and p not in known)
+            level = []
+            for start in range(0, len(missing), BATCH_SIZE):
+                res = client.get(
+                    f"{org}/_apis/wit/workitems",
+                    params={
+                        "ids": ",".join(str(i) for i in missing[start:start + BATCH_SIZE]),
+                        "fields": "System.Title,System.WorkItemType,System.Parent",
+                        # Itens apagados ou sem permissão são omitidos em vez de derrubar a busca
+                        "errorPolicy": "omit",
+                        "api-version": "7.1",
+                    },
+                )
+                if not res.is_success:
+                    # Sem acesso aos pais: o item fica com o pai guardado e herda o épico dele, se houver
+                    return known
+                level.extend(i for i in res.json().get("value") or [] if i and i.get("id") is not None)
+            if not level:
+                break
+            known.update({i["id"]: i for i in level})
+        return known
+
+
+def _html_link(resource: dict, work_item_id: Any) -> str | None:
+    """Link humano do item: o "html" dos _links ou, sem ele, montado a partir da URL da API."""
+    link = ((resource.get("_links") or {}).get("html") or {}).get("href")
+    api_url = resource.get("url") or ""
+    if not link and "/_apis/" in api_url:
+        # https://dev.azure.com/org/_apis/wit/workItems/42 -> https://dev.azure.com/org/_workitems/edit/42
+        link = f"{api_url.split('/_apis/')[0]}/_workitems/edit/{work_item_id}"
+    return link
+
+
+def _is_epic(fields: dict) -> bool:
+    return str(fields.get("System.WorkItemType") or "").strip().lower() == "epic"
+
+
+def _parent_id(fields: dict) -> int | None:
+    """ID do pai (System.Parent), ou None se o item não tem pai."""
+    try:
+        return int(fields["System.Parent"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _epic_ref(work_item_id: Any, fields: dict, link: str | None) -> EpicRef | None:
+    """O item como épico, se o tipo dele for Epic."""
+    if not _is_epic(fields):
+        return None
+    key = f"ADO-{work_item_id}"
+    return EpicRef(key=key, name=str(fields.get("System.Title") or key), url=link)
+
+
+def _epic_above(item: dict, known: dict[int, dict]) -> EpicRef | None:
+    """Sobe pelo System.Parent até achar um Epic, usando só os itens já buscados."""
+    current: dict | None = item
+    for _ in range(MAX_PARENT_LEVELS + 1):
+        if current is None:
+            return None
+        fields = current.get("fields") or {}
+        epic = _epic_ref(current.get("id"), fields, _html_link(current, current.get("id")))
+        if epic:
+            return epic
+        current = known.get(_parent_id(fields))
+    return None
 
 
 def _person(value: Any) -> str | None:

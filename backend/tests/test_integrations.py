@@ -176,7 +176,8 @@ def test_azure_devops_webhook_and_issues_board_list(integration_client):
     assert len(items) == 1
     assert items[0]["external_key"] == "ADO-904"
     assert items[0]["provider"] == "Azure DevOps"
-    assert items[0]["module_name"] == "Auth"
+    # Parte do sistema padrão: o Epic acima do item (sem ele, "No epic"); o Area Path é opção do mapping
+    assert items[0]["module_name"] == "No epic"
 
 def test_already_resolved_issue_keeps_real_mttr(integration_client):
     """Sync de um ticket já fechado deve gerar Open -> Resolved com os timestamps do provedor."""
