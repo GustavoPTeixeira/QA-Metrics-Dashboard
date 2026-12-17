@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 stages 1 and 2 done (#13–#16) · Stage 3 in progress
+> Status as of 2026-12-17 · V1 stages 1 and 2 done (#13–#16) · Stage 3 done, in review (#17)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -42,6 +42,7 @@ Why this order: daily QA use validates the data (wrong mappings, missing tickets
 - **Period:** the last 7, 30 (default) or 90 days, or a custom range of up to 366 days. It replaces the 30/60/90/120-day buttons.
 - **Filters:** one row above everything, scoping every number on the screen. One team (connection) at a time; type Bugs by default; clicking an epic filters the whole screen.
 - **Old sections:** the new screen replaces the executive KPIs, test pass rate, flakiness, quarantine table and severity heatmap at the end of stage 3. Stage 4 only deletes code.
+- **Board and Connections:** stay below the new screen, as before; the filters don't apply to them. With no tickets yet, the screen shows "No tickets yet" with a shortcut to Connections.
 - **Delivery:** one pull request for the whole stage, at the end.
 
 ### V1 items
@@ -51,8 +52,8 @@ V1 = what M1 and M2 already deliver, plus:
 |---|------|--------|
 | 1 | **Epic on every ticket:** Jira parent epic; Azure DevOps hierarchy up to the Epic; Trello label; GitHub label or milestone. Per-connection choice of the source | Done (#13, #14, #15) |
 | 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Done (#16) |
-| 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | In progress |
-| 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report | Not started |
+| 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | Done (#17) |
+| 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen (today it has 1 recurring bug and no repeats) | Not started |
 | 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
 | 6 | Run the Docker Compose stack for real (CI job) | Not started |
 
@@ -194,9 +195,9 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 ### M3 — QA workspace (the new home screen)
 | View | Question it answers |
 |------|---------------------|
-| **V1:** New vs recurring (reopened + repeated), by period | What's new, what keeps coming back? |
-| **V1:** Epics with the most problems | Where do new and recurring problems concentrate? |
-| **V1:** Recurring and new ticket lists, with filters | Which tickets, from which tool, team and epic? |
+| ✅ **V1:** New vs recurring (reopened + repeated), by period | What's new, what keeps coming back? |
+| ✅ **V1:** Epics with the most problems | Where do new and recurring problems concentrate? |
+| ✅ **V1:** Recurring and new ticket lists, with filters | Which tickets, from which tool, team and epic? |
 | Awaiting verification | What's Resolved and waiting for QA? (ties to D4) |
 | SLA at risk / breached | What's about to breach, what already has? (ties to D1) |
 | Inflow vs outflow trend | Is the bug count growing or shrinking week to week? |

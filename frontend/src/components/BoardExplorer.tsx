@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { Cable, Kanban } from "lucide-react";
 import { BoardTicket } from "@/types/api";
 import { REMOVED_AT_SOURCE_HINT } from "@/lib/sync";
@@ -11,6 +10,9 @@ interface BoardExplorerProps {
   onSyncComplete: () => void;
   // Muda quando um sync agendado ou webhook trouxe dados novos
   sourceChanges: number;
+  // Painel de conexões aberto; a tela vazia da página também abre
+  connectionsOpen: boolean;
+  onConnectionsOpenChange: (open: boolean) => void;
 }
 
 const PROVIDER_BADGE: Record<string, string> = {
@@ -35,9 +37,13 @@ export const STATUS_BADGE: Record<string, string> = {
   Closed: "bg-slate-800 text-slate-400 border-slate-700",
 };
 
-export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardExplorerProps) {
-  const [showConnections, setShowConnections] = useState(false);
-
+export function BoardExplorer({
+  tickets,
+  onSyncComplete,
+  sourceChanges,
+  connectionsOpen,
+  onConnectionsOpenChange,
+}: BoardExplorerProps) {
   return (
     <div className="rounded-xl bg-slate-900/90 border border-slate-800 p-6 shadow-sm space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -56,16 +62,16 @@ export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardE
         </div>
 
         <button
-          onClick={() => setShowConnections(!showConnections)}
-          aria-expanded={showConnections}
+          onClick={() => onConnectionsOpenChange(!connectionsOpen)}
+          aria-expanded={connectionsOpen}
           className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition-colors self-start sm:self-auto"
         >
           <Cable className="w-4 h-4" />
-          {showConnections ? "Hide connections" : "Connections"}
+          {connectionsOpen ? "Hide connections" : "Connections"}
         </button>
       </div>
 
-      {showConnections && (
+      {connectionsOpen && (
         <ConnectionsPanel onSyncComplete={onSyncComplete} sourceChanges={sourceChanges} />
       )}
 
@@ -83,6 +89,13 @@ export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardE
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
+            {tickets.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-8 text-center text-xs text-slate-500">
+                  No tickets yet. Use Connections to add a tool.
+                </td>
+              </tr>
+            )}
             {tickets.map((t) => (
               <tr
                 key={t.id}
