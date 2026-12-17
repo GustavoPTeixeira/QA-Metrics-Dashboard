@@ -201,3 +201,29 @@ def test_azure_devops_sync_without_access_to_parents_or_with_area_path():
     area = ado.default_mapping().merged({"module_source": "field:area"})
     ado.fetch(ADO_CONFIG, area, 50, transport=_ado_api(items, [], seen))
     assert not any(r.url.path == "/acme/_apis/wit/workitems" for r in seen)
+
+
+# ---------------------------------------------------------------- GitHub
+
+
+def _gh_issue(number, labels=(), milestone=None):
+    issue = {"number": number, "title": f"Issue {number}", "state": "open", "labels": [{"name": n} for n in labels]}
+    if milestone:
+        issue["milestone"] = {"number": 1, "title": milestone}
+    return {"issue": issue, "repository": {"name": "shop", "full_name": "acme/shop"}}
+
+
+def test_github_part_of_the_system_comes_from_epic_labels_or_the_milestone():
+    github = get_connector("github")
+    default = github.default_mapping()
+
+    tagged = github.parse_webhook(_gh_issue(1, ["bug", "Epic: Checkout"], milestone="Release 2.4"))
+    ticket = normalize(tagged, default)
+    assert (ticket.module_name, ticket.module_source, ticket.module_key) == ("Checkout", "labels", None)
+    # O prefixo antigo "module:" não vale mais por padrão: sem label "epic:", fica em "No epic"
+    assert normalize(github.parse_webhook(_gh_issue(2, ["bug", "module:Checkout"])), default).module_name == "No epic"
+
+    # Milestone como parte do sistema, escolhido no mapping da conexão
+    by_milestone = default.merged({"module_source": "field:milestone"})
+    assert normalize(tagged, by_milestone).module_name == "Release 2.4"
+    assert normalize(github.parse_webhook(_gh_issue(3, ["bug"])), by_milestone).module_name == "No epic"
