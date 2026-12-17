@@ -12,6 +12,7 @@ from app.integrations.connectors.base import (
     EpicRef,
     RawTicket,
     StatusChange,
+    TicketLink,
     basic_auth_password_matches,
     check_response,
     display_name,
@@ -45,6 +46,7 @@ class AzureDevOpsConnector(Connector):
     config_model = AzureDevOpsConfig
     supports_webhooks = True
     module_sources = (("epic", "Epic"), ("field:area", "Area Path"), ("labels", "Tag with prefix"))
+    supports_duplicate_links = True
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(
@@ -137,6 +139,7 @@ class AzureDevOpsConnector(Connector):
             # Um Epic é a parte do sistema dele; os demais itens sobem até o Epic no sync
             epic=_epic_ref(work_item_id, fields, html_link),
             parent_key=f"ADO-{parent_id}" if parent_id else None,
+            links=_work_item_links(resource),
         )
 
     def fetch(
@@ -183,7 +186,8 @@ class AzureDevOpsConnector(Connector):
                     f"{org}/{project_path}/_apis/wit/workitems",
                     params={
                         "ids": ",".join(str(i) for i in ids[start:start + BATCH_SIZE]),
-                        "$expand": "Links",
+                        # Campos, _links e relações (links com outros itens, ex.: duplicatas)
+                        "$expand": "All",
                         "api-version": "7.1",
                     },
                 )
@@ -196,6 +200,8 @@ class AzureDevOpsConnector(Connector):
         tickets = []
         for item in items:
             ticket = self.parse_webhook({"resource": item})
+            # O sync pediu as relações: item sem "relations" não tem links
+            ticket.links = ticket.links or []
             if known is not None:
                 ticket.epic = _epic_above(item, known)
             if revisions is not None:
@@ -273,6 +279,25 @@ def _html_link(resource: dict, work_item_id: Any) -> str | None:
         # https://dev.azure.com/org/_apis/wit/workItems/42 -> https://dev.azure.com/org/_workitems/edit/42
         link = f"{api_url.split('/_apis/')[0]}/_workitems/edit/{work_item_id}"
     return link
+
+
+def _work_item_links(resource: dict) -> list[TicketLink] | None:
+    """
+    Links com outros work items; None se o payload não trouxe as relações (webhook de update).
+    "Duplicate Of" (System.LinkTypes.Duplicate-Reverse) fica no item que é a cópia.
+    """
+    relations = resource.get("relations")
+    if not isinstance(relations, list):
+        return None
+    links = []
+    for relation in relations:
+        rel, url = str(relation.get("rel") or ""), str(relation.get("url") or "")
+        if "/workitems/" not in url.lower():
+            continue  # Commits, anexos, hyperlinks...
+        # "System.LinkTypes.Duplicate-Reverse" -> tipo "Duplicate", sentido "Reverse"; "Related" não tem sentido
+        name, _, direction = rel.rsplit(".", 1)[-1].partition("-")
+        links.append(TicketLink(name, f"ADO-{url.rstrip('/').rsplit('/', 1)[-1]}", direction == "Reverse"))
+    return links
 
 
 def _is_epic(fields: dict) -> bool:

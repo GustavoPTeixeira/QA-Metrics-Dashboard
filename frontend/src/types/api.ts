@@ -103,9 +103,14 @@ export interface ConnectorInfo {
     module_source: string;
     module_label_prefix: string;
     default_module: string;
+    // Repetido: labels que marcam a repetição e tipos de link de duplicata
+    recurring_labels: string[];
+    duplicate_link_types: string[];
   };
   // Origens da parte do sistema que a ferramenta oferece; a primeira é o padrão
   module_sources: { value: string; label: string }[];
+  // A ferramenta tem links entre tickets (Jira, Azure DevOps): a tela mostra os tipos de link
+  supports_duplicate_links: boolean;
 }
 
 export interface ConnectorPreviewStatus {
@@ -128,6 +133,9 @@ export interface ConnectorPreview {
   // Tickets sem parte do sistema na ferramenta: vão para o grupo padrão (default_module)
   without_module: number;
   default_module: string;
+  // Tickets que o time já marcou como repetição, com a label ou com um link de duplicata
+  with_recurring_label: number;
+  with_duplicate_link: number;
   warnings: string[];
   statuses_available: CanonicalStatus[];
   sample: {
@@ -158,6 +166,9 @@ export interface ConnectionMapping {
   // Parte do sistema: "epic", "labels" (com o prefixo abaixo) ou "field:<nome>"
   module_source?: string;
   module_label_prefix?: string;
+  // Repetido: labels que marcam a repetição e tipos de link de duplicata
+  recurring_labels?: string[];
+  duplicate_link_types?: string[];
   [field: string]: unknown;
 }
 

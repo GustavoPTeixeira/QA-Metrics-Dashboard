@@ -1,16 +1,18 @@
-from typing import Any
-from fastapi import APIRouter, Depends, Query
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Literal
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.db.models import Issue, Module
-from app.domain.enums import Provider, Severity
+from app.domain.enums import IssueType, Provider, Severity
 from app.metrics.defects import (
     calculate_escape_rate,
     calculate_mttr_and_sla,
     calculate_open_defect_age,
     calculate_reopen_rate,
 )
+from app.metrics.recurrence import Period, RecurrenceFilters, recurrence_summary, recurrence_tickets
 from app.metrics.risk import calculate_severity_module_heatmap
 from app.metrics.tests import (
     calculate_test_pass_and_flaky_rates,
@@ -18,6 +20,10 @@ from app.metrics.tests import (
 )
 
 router = APIRouter(prefix="/metrics", tags=["Metrics"])
+
+# Novo vs recorrente: período padrão (dias até hoje, incluído) e o maior aceito
+DEFAULT_PERIOD_DAYS = 30
+MAX_PERIOD_DAYS = 366
 
 
 @router.get("/kpis")
@@ -153,3 +159,56 @@ def get_dashboard_issues(
             }
         )
     return result
+
+def recurrence_scope(
+    first: date | None = Query(None, alias="from", description="Primeiro dia (padrão: 30 dias até hoje)"),
+    last: date | None = Query(None, alias="to", description="Último dia, incluído (padrão: hoje, em UTC)"),
+    connection_id: list[str] = Query([], description="Conexões; repita o parâmetro para mais de uma"),
+    module_id: str | None = Query(None, description="Parte do sistema (épico)"),
+    issue_type: str = Query("Bug", alias="type", description='Tipo do ticket, ou "all" para todos'),
+) -> tuple[Period, RecurrenceFilters]:
+    """Período e recorte pedidos pela tela, validados."""
+    last = last or datetime.now(timezone.utc).date()
+    first = first or last - timedelta(days=DEFAULT_PERIOD_DAYS - 1)
+    if first > last:
+        raise HTTPException(status_code=422, detail='"from" must be on or before "to"')
+    if (last - first).days >= MAX_PERIOD_DAYS:
+        raise HTTPException(status_code=422, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
+    types = {t.value.lower(): t.value for t in IssueType}
+    wanted = issue_type.strip().lower()
+    if wanted != "all" and wanted not in types:
+        raise HTTPException(status_code=422, detail=f'"type" must be "all" or one of: {", ".join(types.values())}')
+    filters = RecurrenceFilters(
+        issue_type=None if wanted == "all" else types[wanted],
+        connection_ids=tuple(connection_id),
+        module_id=module_id,
+    )
+    return Period(first, last), filters
+
+
+@router.get("/recurrence")
+def get_recurrence(
+    scope: tuple[Period, RecurrenceFilters] = Depends(recurrence_scope),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Novos e recorrentes do período: totais, tendência semanal e partes do sistema com mais problemas."""
+    period, filters = scope
+    return {
+        "from": period.first.isoformat(),
+        "to": period.last.isoformat(),
+        "type": filters.issue_type or "all",
+        **recurrence_summary(db, period, filters),
+    }
+
+
+@router.get("/recurrence/tickets")
+def get_recurrence_tickets(
+    kind: Literal["new", "recurring", "duplicate"] = Query(..., description="Lista: novos, recorrentes ou duplicatas"),
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    scope: tuple[Period, RecurrenceFilters] = Depends(recurrence_scope),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Tickets do período de uma das listas, os mais recentes primeiro, em páginas."""
+    period, filters = scope
+    return recurrence_tickets(db, period, filters, kind, limit, offset)

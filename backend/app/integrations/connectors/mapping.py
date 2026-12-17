@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel, field_validator
 
 from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
-from app.domain.schemas import IssueIngestPayload, StatusEntry
+from app.domain.schemas import DuplicateLink, IssueIngestPayload, StatusEntry
 from app.integrations.connectors.base import RawTicket
 
 
@@ -66,6 +66,11 @@ class ConnectorMapping(BaseModel):
     module_label_prefix: str = "epic:"
     # Tickets sem parte do sistema ficam neste grupo, visível na tela
     default_module: str = "No epic"
+
+    # Repetido (V1, etapa 2): labels que marcam um ticket como repetição de um problema anterior
+    # e tipos de link de duplicata (Jira, Azure DevOps)
+    recurring_labels: list[str] = ["recurring"]
+    duplicate_link_types: list[str] = ["Duplicate"]
 
     @field_validator("status_map", "status_category_map", "status_label_map", "severity_map", "type_map")
     @classmethod
@@ -159,6 +164,25 @@ def resolve_module(raw: RawTicket, mapping: ConnectorMapping) -> tuple[str | Non
     return value or None, None, None
 
 
+def resolve_recurrence(
+    raw: RawTicket, mapping: ConnectorMapping
+) -> tuple[str | None, list[DuplicateLink] | None]:
+    """Marcas de repetição do ticket: a label do time (se houver) e os links de duplicata."""
+    label = next(
+        (lbl for lbl in raw.labels if any(phrase_match(key, lbl) for key in mapping.recurring_labels)),
+        None,
+    )
+    if raw.links is None:
+        return label, None
+    link_types = {norm(t) for t in mapping.duplicate_link_types}
+    links = [
+        DuplicateLink(key=link.other_key, is_copy=link.is_copy)
+        for link in raw.links
+        if norm(link.link_type) in link_types
+    ]
+    return label, links
+
+
 UNRESOLVED = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
 
 
@@ -213,6 +237,7 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
     )
 
     module_name, module_key, module_url = resolve_module(raw, mapping)
+    recurring_label, duplicate_links = resolve_recurrence(raw, mapping)
 
     if raw.raw_type:
         issue_type = mapping.type_map.get(norm(raw.raw_type)) or IssueType.from_raw(raw.raw_type)
@@ -247,4 +272,6 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
         module_source=mapping.module_source,
         # Sem épico resolvido, o ticket pode herdar o do pai já gravado (ex.: webhooks)
         parent_key=raw.parent_key if mapping.module_source == "epic" and not module_key else None,
+        recurring_label=recurring_label,
+        duplicate_links=duplicate_links,
     )

@@ -35,6 +35,12 @@ interface ModuleChoice {
   prefix: string;
 }
 
+// Marcas de repetição como digitadas na tela: listas separadas por vírgula
+interface RepeatMarks {
+  labels: string;
+  linkTypes: string;
+}
+
 const INPUT_CLASS =
   "w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500";
 
@@ -47,6 +53,18 @@ function inputType(field: ConnectorConfigField): string {
 // Mesma normalização do backend (mapping.norm): status iguais ignorando caixa e pontuação
 function normStatus(raw: string): string {
   return raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+// Lista digitada com vírgulas, sem itens vazios
+function parseList(text: string): string[] {
+  return text
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function sameList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((item, i) => item === b[i]);
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -71,6 +89,8 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
   const [overrides, setOverrides] = useState<Record<string, Record<string, CanonicalStatus>>>({});
   // Parte do sistema escolhida na tela; ausente, vale a salva ou a padrão da ferramenta
   const [moduleEdits, setModuleEdits] = useState<Record<string, ModuleChoice>>({});
+  // Marcas de repetição digitadas na tela; ausentes, valem as salvas ou as padrão da ferramenta
+  const [markEdits, setMarkEdits] = useState<Record<string, RepeatMarks>>({});
   const [previews, setPreviews] = useState<Record<string, ConnectorPreview>>({});
 
   const [busy, setBusy] = useState<"preview" | "save" | null>(null);
@@ -93,7 +113,15 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
   const usesLabels = moduleChoice.source === "labels";
   const moduleChanged =
     moduleChoice.source !== savedModule.source || (usesLabels && moduleChoice.prefix.trim() !== savedModule.prefix);
-  const pendingChanges = Object.keys(statusOverrides).length + (moduleChanged ? 1 : 0);
+  const savedLabels = existing?.mapping.recurring_labels ?? defaults.recurring_labels;
+  const savedLinkTypes = existing?.mapping.duplicate_link_types ?? defaults.duplicate_link_types;
+  const marks = markEdits[provider] ?? { labels: savedLabels.join(", "), linkTypes: savedLinkTypes.join(", ") };
+  const markLabels = parseList(marks.labels);
+  const markLinkTypes = parseList(marks.linkTypes);
+  const marksChanged =
+    !sameList(markLabels, savedLabels) ||
+    (connector.supports_duplicate_links && !sameList(markLinkTypes, savedLinkTypes));
+  const pendingChanges = Object.keys(statusOverrides).length + (moduleChanged ? 1 : 0) + (marksChanged ? 1 : 0);
   const required = new Set(connector.config_schema.required ?? []);
   const savedSecrets = new Set(existing?.saved_secrets ?? []);
   const teamStatuses = new Set(Object.keys(existing?.mapping.status_map ?? {}).map(normStatus));
@@ -117,13 +145,29 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
     return result;
   };
 
+  const marksMapping = (): ConnectionMapping => {
+    const result: ConnectionMapping = {};
+    if (!sameList(markLabels, defaults.recurring_labels)) result.recurring_labels = markLabels;
+    if (connector.supports_duplicate_links && !sameList(markLinkTypes, defaults.duplicate_link_types)) {
+      result.duplicate_link_types = markLinkTypes;
+    }
+    return result;
+  };
+
   const mappingBody = (): ConnectionMapping | undefined => {
     if (!pendingChanges) return undefined;
-    // O mapping salvo é substituído: sai a parte do sistema antiga e entra a escolhida
+    // O mapping salvo é substituído: saem a parte do sistema e as marcas antigas e entram as escolhidas
     const saved = { ...(existing?.mapping ?? {}) };
     delete saved.module_source;
     delete saved.module_label_prefix;
-    return { ...saved, ...moduleMapping(), status_map: { ...(saved.status_map ?? {}), ...statusOverrides } };
+    delete saved.recurring_labels;
+    delete saved.duplicate_link_types;
+    return {
+      ...saved,
+      ...moduleMapping(),
+      ...marksMapping(),
+      status_map: { ...(saved.status_map ?? {}), ...statusOverrides },
+    };
   };
 
   const runPreview = async () => {
@@ -134,7 +178,13 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
       const moduleTryout = moduleChanged
         ? { module_source: moduleChoice.source, module_label_prefix: moduleChoice.prefix.trim() || defaults.module_label_prefix }
         : {};
-      const tryout = pendingChanges ? { ...moduleTryout, status_map: statusOverrides } : undefined;
+      const marksTryout = marksChanged
+        ? {
+            recurring_labels: markLabels,
+            ...(connector.supports_duplicate_links ? { duplicate_link_types: markLinkTypes } : {}),
+          }
+        : {};
+      const tryout = pendingChanges ? { ...moduleTryout, ...marksTryout, status_map: statusOverrides } : undefined;
       const result = existing
         ? await previewConnection(existing.id, { config: configBody(), mapping: tryout })
         : await previewConnector(provider, { config: configBody(), mapping: tryout });
@@ -201,11 +251,19 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
     setModuleEdits((prev) => ({ ...prev, [provider]: { ...moduleChoice, ...change } }));
   };
 
+  const setMarks = (change: Partial<RepeatMarks>) => {
+    setMarkEdits((prev) => ({ ...prev, [provider]: { ...marks, ...change } }));
+  };
+
   const bugCount = preview?.types.Bug ?? 0;
   const nameId = `connection-name-${existing?.id ?? "new"}`;
   const intervalId = `connection-interval-${existing?.id ?? "new"}`;
   const moduleSourceId = `connection-${existing?.id ?? "new"}-${provider}-module-source`;
   const modulePrefixId = `connection-${existing?.id ?? "new"}-${provider}-module-prefix`;
+  const repeatLabelsId = `connection-${existing?.id ?? "new"}-${provider}-repeat-labels`;
+  const linkTypesId = `connection-${existing?.id ?? "new"}-${provider}-link-types`;
+  // O Azure DevOps chama as labels de tags
+  const labelWord = provider === "azure-devops" ? "tag" : "label";
   const moduleOptions = connector.module_sources.some((s) => s.value === moduleChoice.source)
     ? connector.module_sources
     : [...connector.module_sources, { value: moduleChoice.source, label: moduleChoice.source }];
@@ -356,6 +414,45 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
             </p>
           </div>
         )}
+        <div className="space-y-1">
+          <label htmlFor={repeatLabelsId} className="block text-[11px] font-medium text-slate-400">
+            Repeat {labelWord}s
+          </label>
+          <input
+            id={repeatLabelsId}
+            maxLength={200}
+            placeholder={defaults.recurring_labels.join(", ")}
+            value={marks.labels}
+            onChange={(e) => setMarks({ labels: e.target.value })}
+            className={INPUT_CLASS}
+          />
+          <p className="text-[11px] text-slate-500">
+            {markLabels.length
+              ? `A ticket with one of these ${labelWord}s counts as a repeat of an earlier problem. Separate them with commas.`
+              : `No ${labelWord} marks a repeat: only reopened tickets${
+                  connector.supports_duplicate_links ? " and duplicate links" : ""
+                } count as recurring.`}
+          </p>
+        </div>
+        {connector.supports_duplicate_links && (
+          <div className="space-y-1">
+            <label htmlFor={linkTypesId} className="block text-[11px] font-medium text-slate-400">
+              Duplicate link types
+            </label>
+            <input
+              id={linkTypesId}
+              maxLength={200}
+              placeholder={defaults.duplicate_link_types.join(", ")}
+              value={marks.linkTypes}
+              onChange={(e) => setMarks({ linkTypes: e.target.value })}
+              className={INPUT_CLASS}
+            />
+            <p className="text-[11px] text-slate-500">
+              A link of one of these types marks the newer ticket as a repeat of the older one. Separate them with
+              commas.
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -456,6 +553,19 @@ export function ConnectionEditor({ connectors, existing, onDone, onCancel }: Con
               <p className="text-[11px] text-slate-500">
                 {preview.without_module} of {preview.fetched} tickets have no part of the system in {connector.label}{" "}
                 and go to &quot;{preview.default_module}&quot;.
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase text-slate-400">Repeats</p>
+            <p className="text-xs text-slate-300">
+              {preview.with_recurring_label} with a repeat {labelWord}
+              {connector.supports_duplicate_links && ` · ${preview.with_duplicate_link} with a duplicate link`}
+            </p>
+            {preview.with_recurring_label + preview.with_duplicate_link === 0 && (
+              <p className="text-[11px] text-slate-500">
+                None of these tickets is marked as a repeat yet. Reopened tickets still count as recurring.
               </p>
             )}
           </div>

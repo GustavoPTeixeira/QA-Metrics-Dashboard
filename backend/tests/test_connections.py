@@ -15,7 +15,7 @@ from app.security import _fernet, decrypt_json
 # Mesma API falsa do Trello e mesmo client dos testes de conectores
 from test_connectors import API_HEADERS, TRELLO_CONFIG, TRELLO_TOKEN, client, trello_api  # noqa: F401
 
-HEAD = "e6b1c4d8a2f3"
+HEAD = "f3a8c2e5b9d1"
 
 
 @pytest.fixture(autouse=True)

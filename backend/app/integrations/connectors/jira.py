@@ -14,6 +14,7 @@ from app.integrations.connectors.base import (
     EpicRef,
     RawTicket,
     StatusChange,
+    TicketLink,
     check_response,
     signature_matches,
     display_name,
@@ -26,6 +27,8 @@ from app.integrations.connectors.mapping import ConnectorMapping
 BASE_FIELDS = [
     "summary", "priority", "status", "components", "labels", "reporter",
     "created", "updated", "resolutiondate", "issuetype", "assignee", "project", "parent",
+    # Links com outros tickets: as duplicatas marcam um ticket repetido
+    "issuelinks",
 ]
 PAGE_SIZE = 100
 
@@ -54,6 +57,7 @@ class JiraConnector(Connector):
     # O changelog vem na própria busca
     history_on_incremental = True
     module_sources = (("epic", "Epic"), ("field:components", "Component"), ("labels", "Label with prefix"))
+    supports_duplicate_links = True
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(
@@ -140,6 +144,7 @@ class JiraConnector(Connector):
             resolved_at=parse_iso_datetime(fields.get("resolutiondate")),
             epic=_epic_of(issue),
             parent_key=(fields.get("parent") or {}).get("key"),
+            links=_links_of(fields),
         )
 
     def fetch(
@@ -347,6 +352,21 @@ def _epic_of(issue: dict) -> EpicRef | None:
                 url=_browse_url(candidate.get("self") or issue.get("self"), key),
             )
     return None
+
+
+def _links_of(fields: dict) -> list[TicketLink] | None:
+    """Links do ticket com outros; None se a resposta não trouxe o campo (ex.: webhook sem ele)."""
+    if "issuelinks" not in fields:
+        return None
+    links = []
+    for link in fields.get("issuelinks") or []:
+        link_type = (link.get("type") or {}).get("name")
+        # "outwardIssue": este ticket "duplicates" o outro, é a cópia; "inwardIssue": o contrário
+        for side, is_copy in (("outwardIssue", True), ("inwardIssue", False)):
+            other = (link.get(side) or {}).get("key")
+            if link_type and other:
+                links.append(TicketLink(link_type, other, is_copy))
+    return links
 
 
 def _json(res: httpx.Response, base: str) -> Any:

@@ -214,6 +214,9 @@ def build_preview(connector: Connector, raw_tickets: list[RawTicket], mapping: C
         "modules": dict(Counter(t.module_name for t in normalized).most_common(10)),
         "without_module": without_module,
         "default_module": mapping.default_module,
+        # Marcas de repetição que o time já usa: conferem a label e os tipos de link escolhidos
+        "with_recurring_label": sum(1 for t in normalized if t.recurring_label),
+        "with_duplicate_link": sum(1 for t in normalized if t.duplicate_links),
         "warnings": warnings,
         "statuses_available": [s.value for s in IssueStatus],
         "sample": [
@@ -256,6 +259,7 @@ def list_connectors() -> list[dict[str, Any]]:
             "config_schema": c.config_model.model_json_schema(),
             "default_mapping": c.default_mapping().model_dump(mode="json"),
             "module_sources": [{"value": value, "label": text} for value, text in c.module_sources],
+            "supports_duplicate_links": c.supports_duplicate_links,
         }
         for c in CONNECTORS.values()
     ]
