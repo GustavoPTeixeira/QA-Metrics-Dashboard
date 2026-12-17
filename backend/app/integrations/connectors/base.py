@@ -103,6 +103,8 @@ class Connector(ABC):
     history_on_incremental: ClassVar[bool] = False
     # Origens da parte do sistema que a tela oferece: (valor no mapping, rótulo); a primeira é o padrão
     module_sources: ClassVar[tuple[tuple[str, str], ...]] = (("labels", "Label with prefix"),)
+    # A ferramenta tem links entre tickets (ex.: duplicatas): a tela oferece os tipos que marcam repetição
+    supports_duplicate_links: ClassVar[bool] = False
 
     @abstractmethod
     def default_mapping(self) -> ConnectorMapping:

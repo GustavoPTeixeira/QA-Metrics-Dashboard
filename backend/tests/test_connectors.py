@@ -9,6 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api.connectors import build_preview
 from app.api.deps import get_db
 from app.db.base import Base
 import app.db.models
@@ -16,7 +17,7 @@ from app.db.models import Issue, IssueTransition
 from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
 from app.integrations.connectors import CONNECTORS, get_connector, normalize
 from app.integrations.connectors.azure_devops import AzureDevOpsConfig
-from app.integrations.connectors.base import http_client
+from app.integrations.connectors.base import RawTicket, TicketLink, http_client
 from app.integrations.connectors.jira import JiraConfig
 from app.integrations.connectors.mapping import ConnectorMapping, phrase_match
 from app.integrations.connectors.trello import TrelloConfig, board_id_from
@@ -374,6 +375,38 @@ def test_connectors_offer_part_of_the_system_sources_and_preview_counts_tickets_
     ).json()
     assert preview["without_module"] == 4
     assert any("part of the system" in w for w in preview["warnings"])
+
+
+def test_connectors_offer_the_repeat_marks_and_preview_counts_them(client):
+    connectors = {c["provider"]: c for c in client.get("/api/connectors").json()}
+    # Só Jira e Azure DevOps têm links entre tickets: só eles mostram os tipos de link na tela
+    assert {p: c["supports_duplicate_links"] for p, c in connectors.items()} == {
+        "jira": True, "azure-devops": True, "github": False, "trello": False,
+    }
+    assert all(c["default_mapping"]["recurring_labels"] == ["recurring"] for c in connectors.values())
+    assert connectors["jira"]["default_mapping"]["duplicate_link_types"] == ["Duplicate"]
+
+    preview = client.post("/api/connectors/trello/preview", json={"config": TRELLO_CONFIG}, headers=API_HEADERS).json()
+    assert (preview["with_recurring_label"], preview["with_duplicate_link"]) == (0, 0)
+    # Um time que marca repetição com outra label confere na prévia quantos tickets ela pega
+    preview = client.post(
+        "/api/connectors/trello/preview",
+        json={"config": TRELLO_CONFIG, "mapping": {"recurring_labels": ["bug"]}},
+        headers=API_HEADERS,
+    ).json()
+    assert preview["with_recurring_label"] == 3
+
+    # Links: só contam os tipos escolhidos
+    jira = get_connector("jira")
+    raws = [
+        RawTicket(provider=Provider.JIRA, external_key=f"SHOP-{n}", title="Bug", links=links)
+        for n, links in (
+            (1, [TicketLink("Duplicate", "SHOP-9", True)]),
+            (2, [TicketLink("Relates", "SHOP-9", True)]),
+            (3, None),
+        )
+    ]
+    assert build_preview(jira, raws, jira.default_mapping())["with_duplicate_link"] == 1
 
 
 def test_sync_imports_trello_tickets_with_lifecycle_and_is_idempotent(client):

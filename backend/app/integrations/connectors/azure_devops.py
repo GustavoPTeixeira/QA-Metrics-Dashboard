@@ -46,6 +46,7 @@ class AzureDevOpsConnector(Connector):
     config_model = AzureDevOpsConfig
     supports_webhooks = True
     module_sources = (("epic", "Epic"), ("field:area", "Area Path"), ("labels", "Tag with prefix"))
+    supports_duplicate_links = True
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(

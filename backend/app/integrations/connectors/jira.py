@@ -57,6 +57,7 @@ class JiraConnector(Connector):
     # O changelog vem na própria busca
     history_on_incremental = True
     module_sources = (("epic", "Epic"), ("field:components", "Component"), ("labels", "Label with prefix"))
+    supports_duplicate_links = True
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(
