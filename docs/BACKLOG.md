@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 stages 1–4 done (#13–#18) · Docker Compose CI job in review (#19)
+> Status as of 2026-12-17 · V1 items 1–4 and 6 done (#13–#19) · semver audit fix in review (#20)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -253,6 +253,8 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | Item |
 |------|
 | ✅ Upgrade Next.js 16.4.3 → 16.4.6: fixes 7 moderate advisories (incl. GHSA-pc58-hwjq-p385, response injection in self-hosted apps that forward fetched responses, which applies to the `/api/backend` proxy). `npm audit fix` also cleared the dev-tooling ones (critical `cross-spawn` on Windows, `minimatch`, `typescript-eslint`); `npm audit` reports 0 |
+| ✅ `npm audit fix`: semver 7.8.5 → 7.8.6 and 6.3.1 → 6.3.2 (GHSA-rfgr-cjwv-66j6, slow regex when parsing version ranges; found by the Docker Compose job's build). It reached the production image only through `next → sharp`, which parses fixed version strings, so the real risk was low. Lockfile only; `npm audit` reports 0 again |
+| eslint 9 is out of support (npm warns in the Docker build). Move to eslint 10: check that `eslint-config-next` and its plugins work with it (its peer range already allows `>=9`) |
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
 | ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. The images are built and the stack is run in CI on every PR since #19 (no Docker on the dev machine) |
