@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 stages 1–3 done (#13–#17) · Stage 4 done, in review (#18)
+> Status as of 2026-12-17 · V1 stages 1–4 done (#13–#18) · Docker Compose CI job in review (#19)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -55,7 +55,7 @@ V1 = what M1 and M2 already deliver, plus:
 | 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | Done (#17) |
 | 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen | Done (#18) |
 | 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens |
-| 6 | Run the Docker Compose stack for real (CI job) | Not started |
+| 6 | **Docker Compose in CI:** every PR builds the images, starts the stack and checks the API, the screen, the connections proxy, a restart and an empty start (`scripts/compose-smoke.sh`) | Done (#19) |
 
 ### Out of V1
 - **Release Gate:** frozen (no screen). D1–D5 no longer block V1.
@@ -255,8 +255,8 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Upgrade Next.js 16.4.3 → 16.4.6: fixes 7 moderate advisories (incl. GHSA-pc58-hwjq-p385, response injection in self-hosted apps that forward fetched responses, which applies to the `/api/backend` proxy). `npm audit fix` also cleared the dev-tooling ones (critical `cross-spawn` on Windows, `minimatch`, `typescript-eslint`); `npm audit` reports 0 |
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
-| ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. Image steps checked outside Docker; `docker compose up --build` not run yet (no Docker on the dev machine) |
-| ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. First run when the branch is pushed |
+| ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. The images are built and the stack is run in CI on every PR since #19 (no Docker on the dev machine) |
+| ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. Since #19, also the Docker Compose stack and a manual "Run workflow" button |
 | Postgres in docker-compose: after V1, with the Kubernetes track (SQLite is enough on one internal server) |
 | ✅ `.gitattributes`: LF everywhere (CRLF only for `.bat`/`.cmd`/`.ps1`), images binary. The repo already stored LF, so no file content changed |
 

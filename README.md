@@ -22,7 +22,7 @@ Próxima versão, voltada ao time de QA e pensada para rodar num servidor intern
 - [x] **Etapa 3, nova tela inicial:** filtros, contadores, tendência semanal, epics com mais problemas e listas de tickets (#17)
 - [x] **Etapa 4, limpeza:** sai o código das seções antigas, e os dados de demonstração ganham bugs repetidos e duplicados (#18)
 - [ ] Conectores testados em contas reais (Jira, GitHub, Azure DevOps e Trello)
-- [ ] Stack do Docker Compose rodando num job de CI
+- [x] **Docker Compose no CI:** todo PR faz o build das imagens, sobe a stack e confere API, tela, proxy de conexões, reinício e banco vazio (#19)
 
 ---
 
@@ -161,6 +161,8 @@ Cada conexão sincroniza sozinha no intervalo escolhido (padrão: 30 min; pode s
 O frontend roda o build de produção do Next (`next build` + `next start`), sem hot reload: para desenvolver, use a Opção 2. A URL da API usada pelo navegador (`NEXT_PUBLIC_API_URL`) é gravada no build; se mudar, rode `docker compose build frontend`.
 
 O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. Dados de demonstração só são carregados num banco vazio (`SEED_DEMO_DATA=0` para começar vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
+
+Para conferir a stack de ponta a ponta, rode `bash scripts/compose-smoke.sh` (precisa de Docker, `curl` e `jq`; no Windows, pelo Git Bash ou WSL). Ele faz o build, sobe tudo num projeto à parte (`qa-metrics-smoke`), testa API, tela, proxy de conexões, reinício e banco vazio, e apaga o que criou no final. Não mexe numa instalação que já exista, mas precisa das portas 8000 e 3000 livres. O CI roda o mesmo script em todo PR (job "Docker Compose").
 
 ---
 
