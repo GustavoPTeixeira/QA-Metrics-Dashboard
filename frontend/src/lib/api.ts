@@ -7,7 +7,9 @@ import {
   DashboardKPIsResponse,
   HeatmapResponse,
   QuarantineCandidate,
+  RecurrenceKind,
   RecurrenceSummary,
+  RecurrenceTicketPage,
   SavedConnection,
 } from "@/types/api";
 
@@ -101,6 +103,23 @@ export async function fetchRecurrenceSummary(params: string): Promise<Recurrence
   });
   if (!res.ok) {
     throw new Error(`Failed to fetch new and recurring counts: ${res.status}`);
+  }
+  return res.json();
+}
+
+// Uma página de uma das listas (novos, recorrentes ou duplicatas), com os mesmos filtros
+export async function fetchRecurrenceTickets(
+  params: string,
+  kind: RecurrenceKind,
+  offset: number,
+  limit: number
+): Promise<RecurrenceTicketPage> {
+  const page = new URLSearchParams({ kind, offset: String(offset), limit: String(limit) });
+  const res = await fetch(`${API_BASE_URL}/api/metrics/recurrence/tickets?${params}&${page}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch the ticket list: ${res.status}`);
   }
   return res.json();
 }

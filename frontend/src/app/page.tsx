@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import {
   API_BASE_URL,
@@ -20,12 +20,14 @@ import {
   DashboardKPIsResponse,
   HeatmapResponse,
   QuarantineCandidate,
+  RecurrenceKind,
   SavedConnection,
 } from "@/types/api";
 import { DEFAULT_FILTERS, FilterBar, HomeFilters } from "@/components/FilterBar";
 import { RecurrenceCounters } from "@/components/RecurrenceCounters";
 import { WeeklyTrend } from "@/components/WeeklyTrend";
 import { ProblemAreas } from "@/components/ProblemAreas";
+import { RecurrenceTickets } from "@/components/RecurrenceTickets";
 import { Header } from "@/components/Header";
 import { KpiGrid } from "@/components/KpiGrid";
 import { RiskHeatmap } from "@/components/RiskHeatmap";
@@ -128,6 +130,13 @@ export default function DashboardPage() {
         })
       : null;
   const recurrence = useRecurrenceSummary(params, reloadCount);
+  // Aba das listas; os contadores também escolhem a aba
+  const [tab, setTab] = useState<RecurrenceKind>("recurring");
+  const listRef = useRef<HTMLDivElement>(null);
+  const openList = (list: RecurrenceKind) => {
+    setTab(list);
+    listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   // Times do filtro: as conexões salvas, recarregadas junto com o resto da tela
   useEffect(() => {
@@ -194,6 +203,7 @@ export default function DashboardPage() {
           <RecurrenceCounters
             totals={recurrence.summary?.totals ?? null}
             isLoading={recurrence.isLoading}
+            onSelect={openList}
           />
           {recurrence.summary && (
             <div
@@ -210,6 +220,18 @@ export default function DashboardPage() {
                 modules={recurrence.summary.modules}
                 selectedId={filters.module?.id ?? null}
                 onSelect={(module) => setFilters((f) => ({ ...f, module }))}
+              />
+            </div>
+          )}
+          {recurrence.summary && (
+            // Margem do cabeçalho fixo ao rolar até a lista
+            <div ref={listRef} className="scroll-mt-24">
+              <RecurrenceTickets
+                params={params}
+                reloadCount={reloadCount}
+                tab={tab}
+                onTabChange={setTab}
+                totals={recurrence.summary.totals}
               />
             </div>
           )}

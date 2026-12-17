@@ -278,3 +278,36 @@ export interface RecurrenceSummary {
   // As com mais problemas primeiro
   modules: RecurrenceModule[];
 }
+
+export type RecurrenceKind = "new" | "recurring" | "duplicate";
+
+// Linha das listas de novos, recorrentes e duplicatas (GET /api/metrics/recurrence/tickets)
+export interface RecurrenceTicket {
+  id: string;
+  key: string;
+  title: string;
+  url: string | null;
+  kind: RecurrenceKind;
+  // Por que é recorrente: reaberto, repetido ou os dois
+  reasons: ("reopened" | "repeated")[];
+  reopen_count: number;
+  last_reopened_at: string | null;
+  // Repetido: o problema anterior; duplicata: o bug ainda aberto que ela copia
+  original: { key: string; url: string | null } | null;
+  // Label que marcou a repetição
+  label: string | null;
+  status: CanonicalStatus;
+  raw_status: string | null;
+  severity: string;
+  issue_type: string;
+  created_at: string;
+  module: { id: string; name: string; url: string | null } | null;
+  // Nome da conexão; null na ingestão manual
+  connection: string | null;
+  provider: string;
+}
+
+export interface RecurrenceTicketPage {
+  total: number;
+  items: RecurrenceTicket[];
+}

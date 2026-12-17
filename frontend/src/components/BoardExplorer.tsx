@@ -21,14 +21,14 @@ const PROVIDER_BADGE: Record<string, string> = {
   Manual: "bg-slate-800 text-slate-300 border-slate-700",
 };
 
-const SEVERITY_BADGE: Record<string, string> = {
+export const SEVERITY_BADGE: Record<string, string> = {
   Critical: "bg-rose-500/15 text-rose-300 border-rose-500/30",
   High: "bg-amber-500/15 text-amber-300 border-amber-500/30",
   Medium: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
   Low: "bg-slate-800 text-slate-300 border-slate-700",
 };
 
-const STATUS_BADGE: Record<string, string> = {
+export const STATUS_BADGE: Record<string, string> = {
   Open: "bg-rose-500/10 text-rose-400 border-rose-500/20",
   "In Progress": "bg-amber-500/10 text-amber-400 border-amber-500/20",
   Resolved: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
