@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-17, branch `v1-compose-ci` (Docker Compose CI job, not merged into `main` yet).
+> As of 2026-12-17, `main` (V1 items 1–4 and 6, #13–#19).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
