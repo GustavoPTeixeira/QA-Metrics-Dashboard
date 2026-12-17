@@ -236,3 +236,78 @@ export interface ConnectionSyncStart {
   started: boolean;
   connection: SavedConnection;
 }
+
+// Novos e recorrentes no período (GET /api/metrics/recurrence)
+export interface RecurrenceTotals {
+  new: number;
+  recurring: number;
+  // Um ticket pode ser reaberto e repetido: os dois somados podem passar de recurring
+  reopened: number;
+  repeated: number;
+  // Cópia de um bug que ainda estava aberto: nem novo nem recorrente
+  duplicate_reports: number;
+  // Abertos agora, qualquer que seja o período
+  open: number;
+}
+
+export interface RecurrenceWeek {
+  // Segunda-feira da semana (YYYY-MM-DD); a primeira e a última podem ter só parte dos dias
+  start: string;
+  new: number;
+  recurring: number;
+}
+
+// Parte do sistema (epic, componente, área...) com novos ou recorrentes no período
+export interface RecurrenceModule {
+  id: string;
+  name: string;
+  url: string | null;
+  // Time dono (nome da conexão): separa epics com o mesmo nome em times diferentes
+  team: string;
+  new: number;
+  recurring: number;
+  open: number;
+}
+
+export interface RecurrenceSummary {
+  from: string;
+  to: string;
+  type: string;
+  totals: RecurrenceTotals;
+  weeks: RecurrenceWeek[];
+  // As com mais problemas primeiro
+  modules: RecurrenceModule[];
+}
+
+export type RecurrenceKind = "new" | "recurring" | "duplicate";
+
+// Linha das listas de novos, recorrentes e duplicatas (GET /api/metrics/recurrence/tickets)
+export interface RecurrenceTicket {
+  id: string;
+  key: string;
+  title: string;
+  url: string | null;
+  kind: RecurrenceKind;
+  // Por que é recorrente: reaberto, repetido ou os dois
+  reasons: ("reopened" | "repeated")[];
+  reopen_count: number;
+  last_reopened_at: string | null;
+  // Repetido: o problema anterior; duplicata: o bug ainda aberto que ela copia
+  original: { key: string; url: string | null } | null;
+  // Label que marcou a repetição
+  label: string | null;
+  status: CanonicalStatus;
+  raw_status: string | null;
+  severity: string;
+  issue_type: string;
+  created_at: string;
+  module: { id: string; name: string; url: string | null } | null;
+  // Nome da conexão; null na ingestão manual
+  connection: string | null;
+  provider: string;
+}
+
+export interface RecurrenceTicketPage {
+  total: number;
+  items: RecurrenceTicket[];
+}

@@ -13,9 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QA Metrics Dashboard | Engineering Quality Governance",
-  description:
-    "Strategic Engineering Quality Governance Platform for Historical Defect Tracking & Test Telemetry (QA-GOV-2026-v1.0)",
+  title: "QA Metrics Dashboard",
+  description: "New and recurring bugs from Jira, Azure DevOps, GitHub and Trello",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

@@ -285,6 +285,14 @@ def test_epics_with_the_most_problems_come_first(seeded):
         ("Payments", 1, 0, 1),
     ]
     assert modules[0]["url"] == CHECKOUT_URL
+    # Time de cada parte do sistema: o nome da conexão, para separar epics com o mesmo nome
+    assert [m["team"] for m in modules] == ["Shop team", "Shop team", "Shop team", "Payments team"]
+
+    # Sem conexão (ingestão manual): o time gravado na parte do sistema
+    with seeded() as db:
+        db.get(Module, "payments").connection_id = None
+        modules = recurrence_summary(db, PERIOD, RecurrenceFilters())["modules"]
+    assert modules[-1]["team"] == "PAY"
 
 
 def test_lists_say_why_each_ticket_is_there(seeded):

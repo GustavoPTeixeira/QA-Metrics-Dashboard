@@ -1,70 +1,87 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-14, branch `m2-reliable-sync` (not merged into `main` yet).
-> Screenshots were taken from the running app with the demo dataset, plus a local fake Jira for the connection screens. No real Jira, GitHub, Azure DevOps or Trello account was used.
+> As of 2026-12-17, branch `v1-home-screen` (V1 stage 3, not merged into `main` yet).
+> Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
 
 | Area | What it does | Where |
 |------|--------------|-------|
-| Executive KPIs | 6 quality metrics over a 30/60/90/120-day window | Dashboard |
-| Defect risk heatmap | Defects per module and severity | Dashboard |
-| Flaky test quarantine | Tests that fail randomly, with a quarantine suggestion | Dashboard |
-| Live defect board | Latest tickets from every connected tool in one list | Dashboard |
-| Connections | Connect Jira, GitHub, Azure DevOps or Trello; preview the mapping; sync | Dashboard → Connections |
+| New and recurring bugs | Counters, weekly trend, epics with the most problems and ticket lists, filtered by period, team, type and epic | Home screen |
+| Live defect board | Latest tickets from every connected tool in one list | Home screen |
+| Connections | Connect Jira, GitHub, Azure DevOps or Trello; choose where the epic comes from and how repeats are marked; preview the mapping; sync | Board → Connections |
 | Automatic sync | Each connection syncs on its own schedule, fetching only what changed | Connections |
 | Webhooks | Tools push ticket changes as they happen | Connections → webhook icon |
 | Removed at source | Tickets deleted in the tool stay visible but leave the metrics | Board and Connections |
 | Ingestion API | CI sends test runs; any system can send tickets | API only |
 | Slack alerts | Critical bug in production; SLA breaches; flaky tests | API only |
+| Executive KPIs | MTTR, reopen rate, pass rate, flakiness, escape rate, heatmap and quarantine, kept for the PDF report | API only |
 | Release gate engine | Go / no-go rules for a release | Code only, no endpoint or screen yet |
 
 ---
 
-## 1. Dashboard
+## 1. Home screen
 
-### 1.1 Header and KPIs
+### 1.1 Filters and counters
 
-![Dashboard overview](screenshots/01-dashboard-overview.png)
+![Home screen](screenshots/01-home.png)
 
-- **Header:** API status (online/offline), time window (30, 60, 90 or 120 days) and refresh.
-- **KPI cards** — each shows the value, its target and the sample size (`n=`):
+- **Header:** API status (online/offline) and Refresh, which reloads the whole screen. The screen also reloads on its own after an automatic sync or a webhook.
+- **Filters:** one row above everything. Every number and list on the screen follows them, except the board.
+  - **Period:** the last 7, 30 (default) or 90 days, or a custom range of up to 366 days. Dates are in UTC.
+  - **Team:** all teams or one connection. Hidden when there are no connections.
+  - **Type:** Bugs (default), Stories, Tasks, Other types or All types.
+  - **Epic:** select an epic in "Where problems concentrate". An "Epic: name ×" chip appears in the filter row to clear it.
+- **Counters:**
 
-| Card | Meaning |
-|------|---------|
-| MTTR (Sev1 / Sev2) | Mean time to resolve critical and high bugs, against the SLA (4h / 24h), with the number of breaches |
-| Cohort reopen rate | Share of resolved bugs that were reopened |
-| Test suite pass rate | Final and first-attempt pass rate of the test runs |
-| Flakiness index | Share of test executions that passed only after a retry; tests in quarantine |
-| Production escape rate | Share of bugs found in production |
-| Active open defects | Bugs open or in progress right now |
+| Counter | Meaning |
+|---------|---------|
+| New | Created in the period and not recurring |
+| Recurring | Reopened or repeated in the period, with the split between the two |
+| Open now | Open or in progress right now, whatever the period |
+| Duplicate reports | Copies of a bug that was still open: the same problem reported twice, counted apart |
 
-Defect metrics count bugs only (not stories or tasks) and leave out tickets removed at the source.
+Clicking New, Recurring or Duplicate reports opens that list below.
 
-### 1.2 Defect risk heatmap
+### 1.2 Weekly trend and where problems concentrate
 
-![Defect risk heatmap](screenshots/03-risk-heatmap.png)
+Both are in the screenshot above.
 
-Bugs in the selected window per module and severity, so the riskiest areas stand out.
+- **New and recurring per week:** stacked bars, Monday to Sunday. Weeks cut by the period are marked "partial". Hovering over or focusing a bar shows its numbers, and "Show table" shows them all as a table.
+- **Where problems concentrate:** the epics (or other areas) with the most new and recurring tickets come first, with their open tickets. It shows the top 8, then "Show all". The name links to the epic in the tool; when two epics share a name, the team appears next to it. "No epic" groups the tickets without one.
 
-### 1.3 Flakiness "Hall of Shame"
+### 1.3 Ticket lists
 
-![Flaky test quarantine](screenshots/04-quarantine.png)
+![Ticket lists](screenshots/02-ticket-lists.png)
 
-Test scenarios above 10% flakiness over at least 10 runs, with module and squad.
-**Limitation:** "Isolate in CI" only changes the screen; it isn't saved and doesn't reach the CI (backlog item).
+Tabs for Recurring, New and Duplicate reports, most recent first, 50 at a time with "Show more". The **Why** column says why a ticket is in the list: reopened (and how many times), a repeat of an earlier ticket (linked when that ticket is in the dashboard), the repeat label, or a copy of a ticket that was still open. The New tab shows the severity instead.
 
-### 1.4 Live defect board
+### 1.4 How a ticket counts as recurring
+
+- **Reopened:** it came back from Resolved or Closed, according to the status history imported from the tool. It counts on the reopen date.
+- **Repeated:** the team marked it as a repeat of an earlier problem, with a repeat label (`recurring` by default) or a "Duplicate" link (Jira, Azure DevOps). It counts on the date it was created. Labels and link types are set per connection.
+- **Duplicate report:** a duplicate of a bug that was still open when the copy was created. It is neither new nor recurring. A ticket with the repeat label always counts as repeated.
+- **Part of the system:** the epic by default. Each connection can take it from another source instead, such as a component, the Area Path, a milestone or a label. Trello has no epics, so it uses labels.
+
+There is no automatic matching of similar tickets: a repeat counts only when the team marks it.
+
+### 1.5 Empty screen
+
+![Empty screen](screenshots/03-empty-state.png)
+
+Until a tool brings in tickets, the numbers give way to "No tickets yet" and a shortcut that opens Connections.
+
+### 1.6 Live defect board
 
 ![Live defect board](screenshots/05-board.png)
 
-The 25 most recent tickets from every tool: source tool and project, key (links to the ticket in the tool), title, type, assignee, module, severity, status and environment. No filters yet (planned for M3).
+The 25 most recent tickets from every tool: source tool and project, key (links to the ticket in the tool), title, type, assignee, epic or area, severity, status and environment. The filters above don't apply here.
 
 ---
 
 ## 2. Connections
 
-Opened with the **Connections** button on the board.
+Opened with the **Connections** button on the board, or **Open Connections** on the empty screen.
 
 ### 2.1 Connect a tool
 
@@ -73,12 +90,13 @@ Opened with the **Connections** button on the board.
 - Four tools: **Jira Cloud, GitHub Issues, Azure DevOps Boards, Trello**. The form for each tool comes from the server, so new tools appear automatically.
 - Credentials are encrypted on the server and never sent back to the browser.
 - **Automatic sync:** off, every 15 min, 30 min (default), hour, 6 hours, or once a day.
+- **Part of the system and repeats:** where the epic comes from, the repeat labels (tags in Azure DevOps) and, for Jira and Azure DevOps, the duplicate link types. The connection screenshots are from before these settings, so they don't show them yet.
 
 ### 2.2 Mapping preview
 
 ![Mapping preview](screenshots/07-mapping-preview.png)
 
-Before saving, the preview reads up to 50 tickets and shows how they'll be counted: how many are bugs, and which status in the tool becomes Open, In Progress, Resolved or Closed. Unmapped statuses get a warning. The team can change a status right there (here "Ready for QA" → Resolved); the choice is saved with the connection and used by every sync.
+Before saving, the preview reads up to 50 tickets and shows how they'll be counted: how many are bugs, and which status in the tool becomes Open, In Progress, Resolved or Closed. Unmapped statuses get a warning. The team can change a status right there (here "Ready for QA" → Resolved); the choice is saved with the connection and used by every sync. The preview also lists the parts of the system found and how many tickets are marked as repeats.
 
 ### 2.3 Connection list and sync status
 
@@ -121,6 +139,10 @@ Here SHOP-104 was deleted in Jira and a Full resync ran. The ticket stays on the
 - `POST /api/ingest/test-run`: CI sends test results; the same run sent twice is stored once.
 - `POST /api/ingest/issue`: any system can send a ticket.
 
+**Metrics API**
+- `GET /api/metrics/recurrence` and `GET /api/metrics/recurrence/tickets`: the numbers and lists behind the home screen.
+- The executive KPI, heatmap and quarantine endpoints no longer have a screen. They stay for the PDF report.
+
 **Slack alerts**
 - Instant alert when an open critical bug is found in production (once per new ticket or status change, not on every edit).
 - `POST /api/webhooks/alerts/evaluate`: alerts for SLA breaches and flaky tests to quarantine.
@@ -154,6 +176,7 @@ Interactive docs at `/docs` on the API (`http://localhost:8000/docs`).
 
 - No login: anyone who can open the dashboard can manage connections.
 - Connectors are tested against fakes built from each tool's documentation, not against real accounts yet.
-- The board and KPIs don't reload after an automatic sync until the page is reloaded.
-- "Isolate in CI" is screen-only.
+- The home screen filters one team at a time and doesn't compare with the previous period.
+- Repeats count only when the team marks them; similar tickets aren't matched automatically.
+- The demo data has few recurring bugs and no repeats or duplicate reports.
 - The board shows the latest 25 tickets, without filters.

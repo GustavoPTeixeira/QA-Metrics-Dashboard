@@ -7,6 +7,9 @@ import {
   DashboardKPIsResponse,
   HeatmapResponse,
   QuarantineCandidate,
+  RecurrenceKind,
+  RecurrenceSummary,
+  RecurrenceTicketPage,
   SavedConnection,
 } from "@/types/api";
 
@@ -72,6 +75,51 @@ export async function fetchBoardTickets(
   );
   if (!res.ok) {
     throw new Error(`Failed to fetch board tickets: ${res.status}`);
+  }
+  return res.json();
+}
+
+// Filtros de novos e recorrentes: período em dias UTC, os dois incluídos
+export interface RecurrenceQuery {
+  from: string;
+  to: string;
+  // "Bug", "Story", "Task", "Other" ou "all"
+  type: string;
+  connectionId: string | null;
+  moduleId: string | null;
+}
+
+// Texto da query: serve também de chave para saber se os filtros mudaram
+export function recurrenceParams(query: RecurrenceQuery): string {
+  const params = new URLSearchParams({ from: query.from, to: query.to, type: query.type });
+  if (query.connectionId) params.append("connection_id", query.connectionId);
+  if (query.moduleId) params.append("module_id", query.moduleId);
+  return params.toString();
+}
+
+export async function fetchRecurrenceSummary(params: string): Promise<RecurrenceSummary> {
+  const res = await fetch(`${API_BASE_URL}/api/metrics/recurrence?${params}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch new and recurring counts: ${res.status}`);
+  }
+  return res.json();
+}
+
+// Uma página de uma das listas (novos, recorrentes ou duplicatas), com os mesmos filtros
+export async function fetchRecurrenceTickets(
+  params: string,
+  kind: RecurrenceKind,
+  offset: number,
+  limit: number
+): Promise<RecurrenceTicketPage> {
+  const page = new URLSearchParams({ kind, offset: String(offset), limit: String(limit) });
+  const res = await fetch(`${API_BASE_URL}/api/metrics/recurrence/tickets?${params}&${page}`, {
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch the ticket list: ${res.status}`);
   }
   return res.json();
 }
