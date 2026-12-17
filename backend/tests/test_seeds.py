@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 import pytest
@@ -5,6 +6,7 @@ from app.db.base import Base
 import app.db.models
 from app.db.models import Issue, Module, TestCase, TestRun
 from app.domain.enums import FoundIn, IssueStatus, TestStatus
+from app.metrics.recurrence import Period, RecurrenceFilters, recurrence_summary, recurrence_tickets
 from app.seeds.generator import seed_database
 from app.seeds.golden_dataset import (
     GOLDEN_EXPECTATIONS_DEFECTS,
@@ -39,3 +41,18 @@ def test_seed_database_matches_golden_expectations(session):
     assert len(quarantine_runs) == 10
     quarantine_flaky_count = sum(1 for c in quarantine_runs if c.is_flaky)
     assert quarantine_flaky_count == 3 
+
+
+def test_seed_marks_repeats_and_a_duplicate_report(session):
+    # A demonstração mostra todos os casos da tela inicial: reaberto, repetido e duplicata
+    base = datetime(2026, 10, 26, 12, 0, 0, tzinfo=timezone.utc)
+    seed_database(session, seed=42, base_date=base)
+    period = Period(base.date() - timedelta(days=29), base.date())
+    totals = recurrence_summary(session, period, RecurrenceFilters())["totals"]
+    assert totals["repeated"] == 4
+    assert totals["duplicate_reports"] == 1
+    duplicates = recurrence_tickets(session, period, RecurrenceFilters(), kind="duplicate", limit=10, offset=0)
+    assert [(t["key"], t["original"]["key"]) for t in duplicates["items"]] == [("DEFECT-047", "DEFECT-042")]
+    repeated = recurrence_tickets(session, period, RecurrenceFilters(), kind="recurring", limit=10, offset=0)
+    by_link = [t for t in repeated["items"] if t["original"]]
+    assert [t["key"] for t in by_link] == ["DEFECT-044"]

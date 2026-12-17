@@ -129,6 +129,39 @@ def seed_defects(session: Session, modules: dict[str, Module], base_date: dateti
         issues.append(issue)
     return issues
 
+def seed_repeat_marks(issues: list[Issue]) -> None:
+    """Marca repetições e uma duplicata nos bugs, para a tela inicial mostrar todos os casos.
+
+    Só label e links de duplicata: contagens, status e datas não mudam, e o gabarito continua valendo.
+    """
+    by_key = {issue.external_key: issue for issue in issues}
+    # Repetidos pela label do time
+    for key in ("DEFECT-043", "DEFECT-046", "DEFECT-049"):
+        by_key[key].recurring_label = "recurring"
+
+    # Repetido por link: o bug resolvido mais recente do mesmo módulo, de antes da cópia
+    copy = by_key["DEFECT-044"]
+    earlier = [
+        issue
+        for issue in issues
+        if issue.module_id == copy.module_id
+        and issue.status == IssueStatus.RESOLVED
+        and issue.resolved_at < copy.created_at
+    ]
+    if earlier:
+        _link_duplicate(copy, max(earlier, key=lambda issue: issue.resolved_at))
+
+    # Duplicata: dois bugs abertos do mesmo módulo; o mais novo é a cópia
+    original, copy = sorted((by_key["DEFECT-042"], by_key["DEFECT-047"]), key=lambda issue: issue.created_at)
+    _link_duplicate(copy, original)
+
+
+def _link_duplicate(copy: Issue, original: Issue) -> None:
+    """Link de duplicata nos dois tickets, como a ferramenta guarda."""
+    copy.duplicate_links = [{"key": original.external_key, "is_copy": True}]
+    original.duplicate_links = [{"key": copy.external_key, "is_copy": False}]
+
+
 def seed_test_telemetry(session: Session, modules: dict[str, Module], base_date: datetime) -> list[TestRun]:
     """Gera 10 TestRuns e 100 TestCases respeitando o gabarito de métricas."""
     runs: list[TestRun] = []
@@ -227,6 +260,7 @@ def seed_database(session: Session, seed: int = 42, base_date: datetime | None =
     if base_date is None:
         base_date = datetime(2026, 10, 26, 12, 0, 0, tzinfo=timezone.utc)
     modules = create_modules(session)
-    seed_defects(session, modules, base_date)
+    issues = seed_defects(session, modules, base_date)
+    seed_repeat_marks(issues)
     seed_test_telemetry(session, modules, base_date)
     session.commit()
