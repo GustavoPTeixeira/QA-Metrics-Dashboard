@@ -24,6 +24,8 @@ import {
 } from "@/types/api";
 import { DEFAULT_FILTERS, FilterBar, HomeFilters } from "@/components/FilterBar";
 import { RecurrenceCounters } from "@/components/RecurrenceCounters";
+import { WeeklyTrend } from "@/components/WeeklyTrend";
+import { ProblemAreas } from "@/components/ProblemAreas";
 import { Header } from "@/components/Header";
 import { KpiGrid } from "@/components/KpiGrid";
 import { RiskHeatmap } from "@/components/RiskHeatmap";
@@ -193,6 +195,24 @@ export default function DashboardPage() {
             totals={recurrence.summary?.totals ?? null}
             isLoading={recurrence.isLoading}
           />
+          {recurrence.summary && (
+            <div
+              aria-busy={recurrence.isLoading}
+              className={`grid grid-cols-1 lg:grid-cols-2 gap-6 transition-opacity ${
+                recurrence.isLoading ? "opacity-60" : ""
+              }`}
+            >
+              <WeeklyTrend
+                weeks={recurrence.summary.weeks}
+                range={{ from: recurrence.summary.from, to: recurrence.summary.to }}
+              />
+              <ProblemAreas
+                modules={recurrence.summary.modules}
+                selectedId={filters.module?.id ?? null}
+                onSelect={(module) => setFilters((f) => ({ ...f, module }))}
+              />
+            </div>
+          )}
         </section>
 
         {isLoading && !kpis ? (

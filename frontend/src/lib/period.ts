@@ -66,6 +66,11 @@ export function formatRange({ from, to }: DateRange): string {
   return `${start} – ${end}`;
 }
 
+// "Dec 7": um dia, sem o ano
+export function formatDay(day: string): string {
+  return SHORT_DAY.format(parseDay(day));
+}
+
 // O dia de hoje em UTC só existe no navegador: no HTML gerado no servidor ele é null,
 // para a página não sair com a data do build
 function subscribe(): () => void {

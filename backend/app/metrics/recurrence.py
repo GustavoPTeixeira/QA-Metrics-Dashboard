@@ -243,15 +243,20 @@ def _modules(session: Session, tickets: list[TicketInPeriod], filters: Recurrenc
         .group_by(Issue.module_id)
         .all()
     )
+    modules = session.query(Module).filter(Module.id.in_(list(counts))).all()
+    connection_ids = {m.connection_id for m in modules if m.connection_id}
+    teams = {c.id: c.name for c in session.query(Connection).filter(Connection.id.in_(connection_ids))}
     rows = [
         {
             "id": module.id,
             "name": module.name,
             "url": module.source_url,
+            # Time dono: o nome da conexão; sem conexão (ingestão manual), o time gravado na parte do sistema
+            "team": teams.get(module.connection_id) or module.owner_team,
             **counts[module.id],
             "open": open_by_module.get(module.id, 0),
         }
-        for module in session.query(Module).filter(Module.id.in_(list(counts)))
+        for module in modules
     ]
     rows.sort(key=lambda r: (-(r["new"] + r["recurring"]), -r["recurring"], r["name"].lower()))
     return rows

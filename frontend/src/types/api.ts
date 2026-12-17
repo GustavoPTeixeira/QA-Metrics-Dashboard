@@ -262,6 +262,8 @@ export interface RecurrenceModule {
   id: string;
   name: string;
   url: string | null;
+  // Time dono (nome da conexão): separa epics com o mesmo nome em times diferentes
+  team: string;
   new: number;
   recurring: number;
   open: number;
