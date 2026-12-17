@@ -52,8 +52,9 @@ wait_for() {  # url, nome
   fail "$2 não respondeu em 2 minutos ($1)"
 }
 
-start() {  # SEED_DEMO_DATA: 1 = dados de demonstração num banco vazio, 0 = começa vazio
-  SEED_DEMO_DATA=$1 INGEST_API_KEY=$KEY compose up -d
+start() {  # $1 = SEED_DEMO_DATA (1 = dados de demonstração num banco vazio); sem $1, vale o padrão do compose
+  if [ $# -gt 0 ]; then export SEED_DEMO_DATA=$1; else unset SEED_DEMO_DATA; fi
+  INGEST_API_KEY=$KEY compose up -d
   wait_for "$API/health" "A API"
   wait_for "$APP" "O dashboard"
 }
@@ -92,9 +93,9 @@ compose down
 start 1
 expect_tickets 50 "depois do reinício"
 
-step "Banco novo com SEED_DEMO_DATA=0"
+step "Instalação nova com o padrão do compose: começa vazia"
 compose down -v
-start 0
-expect_tickets 0 "com SEED_DEMO_DATA=0"
+start
+expect_tickets 0 "numa instalação nova"
 
 step "Stack do Docker Compose OK"
