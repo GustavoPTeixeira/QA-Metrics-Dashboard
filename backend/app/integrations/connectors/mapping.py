@@ -61,9 +61,9 @@ class ConnectorMapping(BaseModel):
     found_in_source: str = "labels"
     prod_values: list[str] = ["prod", "production", "escaped"]
 
-     # Parte do sistema: o épico ("epic"), uma label com prefixo (ex.: "epic:Checkout") ou um campo
+    # Parte do sistema: o épico ("epic"), uma label com prefixo (ex.: "epic:Checkout") ou um campo
     module_source: str = "labels"
-    module_label_prefix: str = "module:"
+    module_label_prefix: str = "epic:"
     # Tickets sem parte do sistema ficam neste grupo, visível na tela
     default_module: str = "No epic"
 

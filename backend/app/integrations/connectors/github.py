@@ -71,8 +71,9 @@ class GitHubConnector(Connector):
             bug_labels=["bug", "defect", "regression"],
             infer_bug_from_signals=True,
             default_type=IssueType.OTHER,
+            # Parte do sistema: label "epic:<nome>" (o GitHub não tem épico); o milestone ("field:milestone") é opção
             module_source="labels",
-            module_label_prefix="module:",
+            module_label_prefix="epic:",
         )
 
     webhook_setup = (
@@ -111,6 +112,8 @@ class GitHubConnector(Connector):
         else:
             raw_status = "open"
 
+        milestone = (issue.get("milestone") or {}).get("title")
+
         return RawTicket(
             provider=self.provider,
             external_key=f"GH-{repo_name}-{issue.get('number', 0)}",
@@ -121,6 +124,8 @@ class GitHubConnector(Connector):
                 lbl.get("name", "") if isinstance(lbl, dict) else str(lbl)
                 for lbl in issue.get("labels", [])
             ],
+            # Campos lidos pelo mapping via "field:<nome>"
+            fields={"milestone": milestone} if milestone else {},
             project=repository.get("full_name") or repo_name,
             assignee=display_name(issue.get("assignee")),
             actor=(

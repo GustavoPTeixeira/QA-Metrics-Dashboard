@@ -56,7 +56,7 @@ def trello_api(requests_seen: list[httpx.Request] | None = None, fail_status: in
             "id": _card_id(1), "name": "Checkout total off by one cent", "idList": "L4", "closed": False,
             "shortLink": "aaa111", "shortUrl": "https://trello.com/c/aaa111",
             "dateLastActivity": _ts(6), "idMembers": ["m1"],
-            "labels": [{"name": "bug"}, {"name": "sev1"}, {"name": "module:Checkout"}, {"name": "prod"}],
+            "labels": [{"name": "bug"}, {"name": "sev1"}, {"name": "epic:Checkout"}, {"name": "prod"}],
         },
         {  # Lista que o mapping padrão não conhece
             "id": _card_id(2), "name": "Search filter flickers", "idList": "L5", "closed": False,
