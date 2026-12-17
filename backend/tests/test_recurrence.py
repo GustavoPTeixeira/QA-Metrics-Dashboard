@@ -11,8 +11,10 @@ from app.db.base import Base
 from app.db.migrate import _alembic_config
 from app.db.models import Issue
 from app.domain.enums import Provider
+from app.integrations.connectors import get_connector
 from app.integrations.connectors.base import RawTicket, TicketLink
 from app.integrations.connectors.mapping import ConnectorMapping, normalize
+from test_connector_epics import ADO_CONFIG, ADO_ORG, JIRA_CONFIG, _ado_api, _ado_item, _jira_api, _jira_issue
 
 NOW = datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)
 
@@ -99,3 +101,67 @@ def test_migration_adds_the_marks_and_asks_for_a_full_sync(tmp_path):
         assert {"recurring_label", "duplicate_links"} <= columns
     finally:
         engine.dispose()
+
+
+def _jira_link(other, side, name="Duplicate"):
+    return {
+        "type": {"name": name, "inward": f"is {name.lower()}d by", "outward": f"{name.lower()}s"},
+        side: {"key": other},
+    }
+
+
+def test_jira_sync_brings_the_links_with_their_direction():
+    jira = get_connector("jira")
+    issue = _jira_issue("SHOP-30")
+    issue["fields"]["issuelinks"] = [
+        _jira_link("SHOP-12", "outwardIssue"),  # SHOP-30 duplicates SHOP-12: é a cópia
+        _jira_link("SHOP-31", "inwardIssue"),  # SHOP-31 duplicates SHOP-30
+        _jira_link("SHOP-5", "outwardIssue", name="Relates"),
+    ]
+    seen: list = []
+    [ticket] = jira.fetch(JIRA_CONFIG, jira.default_mapping(), 50, transport=_jira_api([issue], [], seen))
+
+    assert "issuelinks" in seen[0].url.params["fields"].split(",")
+    assert [(link.link_type, link.other_key, link.is_copy) for link in ticket.links] == [
+        ("Duplicate", "SHOP-12", True),
+        ("Duplicate", "SHOP-31", False),
+        ("Relates", "SHOP-5", True),
+    ]
+    payload = normalize(ticket, jira.default_mapping())
+    assert [(link.key, link.is_copy) for link in payload.duplicate_links] == [("SHOP-12", True), ("SHOP-31", False)]
+
+    # Webhook sem o campo: None mantém os links gravados
+    assert jira.parse_webhook({"issue": _jira_issue("SHOP-30")}).links is None
+
+
+def _ado_relation(rel, other_id):
+    return {"rel": rel, "url": f"{ADO_ORG}/_apis/wit/workItems/{other_id}", "attributes": {"isLocked": False}}
+
+
+def test_azure_devops_sync_brings_the_links_with_their_direction():
+    ado = get_connector("azure-devops")
+    copy, original = _ado_item(31), _ado_item(12)
+    copy["relations"] = [
+        _ado_relation("System.LinkTypes.Duplicate-Reverse", 12),  # "Duplicate Of": o 31 é a cópia
+        _ado_relation("System.LinkTypes.Related", 5),
+        {"rel": "ArtifactLink", "url": "vstfs:///Git/Commit/abc", "attributes": {"name": "Fixed in Commit"}},
+    ]
+    original["relations"] = [_ado_relation("System.LinkTypes.Duplicate-Forward", 31)]
+    seen: list = []
+    tickets = ado.fetch(ADO_CONFIG, ado.default_mapping(), 50, transport=_ado_api([copy, original, _ado_item(7)], [], seen))
+
+    links = {t.external_key: [(link.link_type, link.other_key, link.is_copy) for link in t.links] for t in tickets}
+    assert links == {
+        "ADO-31": [("Duplicate", "ADO-12", True), ("Related", "ADO-5", False)],
+        "ADO-12": [("Duplicate", "ADO-31", False)],
+        # O sync pediu as relações: sem nenhuma, a lista vazia apaga os links gravados
+        "ADO-7": [],
+    }
+    [batch] = [r for r in seen if r.url.path == "/acme/Shop/_apis/wit/workitems"]
+    assert batch.url.params["$expand"] == "All"
+    payload = normalize(tickets[0], ado.default_mapping())
+    assert [(link.key, link.is_copy) for link in payload.duplicate_links] == [("ADO-12", True)]
+
+    # Webhook de update sem as relações: None mantém os links gravados
+    update = {"eventType": "workitem.updated", "resource": {"workItemId": 31, "revision": _ado_item(31)}}
+    assert ado.parse_webhook(update).links is None
