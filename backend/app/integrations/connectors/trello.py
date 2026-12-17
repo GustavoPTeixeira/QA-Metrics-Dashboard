@@ -85,8 +85,9 @@ class TrelloConnector(Connector):
             bug_labels=["bug", "defect", "regression"],
             infer_bug_from_signals=True,
             default_type=IssueType.OTHER,
+            # Parte do sistema: label "epic:<nome>" (o Trello não tem épico)
             module_source="labels",
-            module_label_prefix="module:",
+            module_label_prefix="epic:",
         )
 
     def fetch(
