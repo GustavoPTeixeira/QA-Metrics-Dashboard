@@ -6,17 +6,24 @@ import {
   API_BASE_URL,
   checkApiHealth,
   fetchBoardTickets,
+  fetchConnections,
   fetchDashboardHeatmap,
   fetchDashboardKPIs,
   fetchQuarantineCandidates,
+  recurrenceParams,
 } from "@/lib/api";
+import { periodError, resolvePeriod, useTodayUtc } from "@/lib/period";
+import { useRecurrenceSummary } from "@/lib/useRecurrenceSummary";
 import { useSourceChanges } from "@/lib/useSourceChanges";
 import {
   BoardTicket,
   DashboardKPIsResponse,
   HeatmapResponse,
   QuarantineCandidate,
+  SavedConnection,
 } from "@/types/api";
+import { DEFAULT_FILTERS, FilterBar, HomeFilters } from "@/components/FilterBar";
+import { RecurrenceCounters } from "@/components/RecurrenceCounters";
 import { Header } from "@/components/Header";
 import { KpiGrid } from "@/components/KpiGrid";
 import { RiskHeatmap } from "@/components/RiskHeatmap";
@@ -102,6 +109,47 @@ export default function DashboardPage() {
     }, [])
   );
 
+  // Filtros de novos e recorrentes: período, time, tipo e epic
+  const [filters, setFilters] = useState<HomeFilters>(DEFAULT_FILTERS);
+  const [connections, setConnections] = useState<SavedConnection[]>([]);
+  const today = useTodayUtc();
+  const range = today ? resolvePeriod(filters.period, today) : null;
+  const rangeError = range ? periodError(range) : null;
+  const params =
+    range && !rangeError
+      ? recurrenceParams({
+          from: range.from,
+          to: range.to,
+          type: filters.issueType,
+          connectionId: filters.connectionId,
+          moduleId: filters.module?.id ?? null,
+        })
+      : null;
+  const recurrence = useRecurrenceSummary(params, reloadCount);
+
+  // Times do filtro: as conexões salvas, recarregadas junto com o resto da tela
+  useEffect(() => {
+    let cancelled = false;
+    fetchConnections()
+      .then((list) => {
+        if (cancelled) return;
+        setConnections(list);
+        // A conexão escolhida foi apagada: volta para todos os times
+        setFilters((f) =>
+          f.connectionId && !list.some((c) => c.id === f.connectionId)
+            ? { ...f, connectionId: null, module: null }
+            : f
+        );
+      })
+      // Sem acesso às conexões (proxy sem a chave): o filtro de time não aparece
+      .catch(() => {
+        if (!cancelled) setConnections([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadCount]);
+
   const kpis = data?.kpis ?? null;
   const heatmap = data?.heatmap ?? null;
   const quarantine = data?.quarantine ?? [];
@@ -127,6 +175,25 @@ export default function DashboardPage() {
             </div>
           </div>
         )}
+
+        <section aria-label="New and recurring" className="space-y-4">
+          <FilterBar
+            filters={filters}
+            onChange={setFilters}
+            range={range}
+            rangeError={rangeError}
+            today={today}
+            connections={connections}
+          />
+          {/* Com a API fora do ar, o aviso acima já explica */}
+          {recurrence.error && apiHealthy !== false && (
+            <p className="text-xs text-rose-300">{recurrence.error}</p>
+          )}
+          <RecurrenceCounters
+            totals={recurrence.summary?.totals ?? null}
+            isLoading={recurrence.isLoading}
+          />
+        </section>
 
         {isLoading && !kpis ? (
           <div className="space-y-6 animate-pulse">

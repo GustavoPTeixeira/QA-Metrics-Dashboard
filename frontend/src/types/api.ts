@@ -236,3 +236,43 @@ export interface ConnectionSyncStart {
   started: boolean;
   connection: SavedConnection;
 }
+
+// Novos e recorrentes no período (GET /api/metrics/recurrence)
+export interface RecurrenceTotals {
+  new: number;
+  recurring: number;
+  // Um ticket pode ser reaberto e repetido: os dois somados podem passar de recurring
+  reopened: number;
+  repeated: number;
+  // Cópia de um bug que ainda estava aberto: nem novo nem recorrente
+  duplicate_reports: number;
+  // Abertos agora, qualquer que seja o período
+  open: number;
+}
+
+export interface RecurrenceWeek {
+  // Segunda-feira da semana (YYYY-MM-DD); a primeira e a última podem ter só parte dos dias
+  start: string;
+  new: number;
+  recurring: number;
+}
+
+// Parte do sistema (epic, componente, área...) com novos ou recorrentes no período
+export interface RecurrenceModule {
+  id: string;
+  name: string;
+  url: string | null;
+  new: number;
+  recurring: number;
+  open: number;
+}
+
+export interface RecurrenceSummary {
+  from: string;
+  to: string;
+  type: string;
+  totals: RecurrenceTotals;
+  weeks: RecurrenceWeek[];
+  // As com mais problemas primeiro
+  modules: RecurrenceModule[];
+}
