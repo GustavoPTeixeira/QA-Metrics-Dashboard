@@ -12,8 +12,8 @@ services:
       - CORS_ORIGINS=http://localhost:3000
       # Servidores internos que os conectores podem acessar (ex.: Azure DevOps Server na rede)
       - CONNECTOR_ALLOWED_HOSTS=${CONNECTOR_ALLOWED_HOSTS:-}
-      # 1 = dados de demonstração quando o banco está vazio; 0 = começa vazio
-      - SEED_DEMO_DATA=${SEED_DEMO_DATA:-1}
+      # 0 = começa vazio, pronto para conectar uma ferramenta (padrão); 1 = dados de demonstração num banco vazio
+      - SEED_DEMO_DATA=${SEED_DEMO_DATA:-0}
     volumes:
       - qa_data:/data
 
