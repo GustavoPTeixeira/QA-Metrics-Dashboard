@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-17, branch `default-empty-install` (new installs start empty, not merged into `main` yet).
+> As of 2026-12-17, branch `fix-empty-board` (empty board fix and beta prep, not merged into `main` yet).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
@@ -69,7 +69,7 @@ There is no automatic matching of similar tickets: a repeat counts only when the
 
 ![Empty screen](screenshots/03-empty-state.png)
 
-Until a tool brings in tickets, the numbers give way to "No tickets yet" and a shortcut that opens Connections.
+Until a tool brings in tickets, the numbers give way to "No tickets yet" and a shortcut that opens Connections. The board below shows only its header and **Connections** button until there are tickets.
 
 ### 1.6 Live defect board
 
@@ -176,7 +176,7 @@ Interactive docs at `/docs` on the API (`http://localhost:8000/docs`).
 ## 5. Known limitations
 
 - No login: anyone who can open the dashboard can manage connections.
-- Connectors are tested against fakes built from each tool's documentation, not against real accounts yet.
+- Connectors are tested against fakes built from each tool's documentation, not against real accounts yet. The `v2.0.0-beta.1` outside test ([BETA-TESTING.md](BETA-TESTING.md)) is the first check against real accounts.
 - The home screen filters one team at a time and doesn't compare with the previous period.
 - Repeats count only when the team marks them; similar tickets aren't matched automatically.
 - The board shows the latest 25 tickets, without filters.

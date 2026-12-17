@@ -1,7 +1,7 @@
 # QA Metrics Dashboard
 
 > **New and recurring bugs from Jira, Azure DevOps, GitHub and Trello**  
-> *Release: v1.0.0*
+> *Release: v2.0.0-beta.1 (em teste) · anterior: v1.0.0*
 
 ## 🎯 Visão Geral
 O **QA Metrics Dashboard** é o espaço de trabalho do time de QA para os bugs que chegam de várias ferramentas (**Jira Cloud**, **GitHub Issues**, **Azure DevOps Boards** e **Trello**). A partir da data de criação e do histórico de status de cada ticket, a tela inicial responde a 3 perguntas:
@@ -15,13 +15,13 @@ A tela está descrita em [`docs/FEATURES.md`](docs/FEATURES.md), e o plano e as 
 
 ---
 
-## 🧭 V1 (em andamento)
-Próxima versão, voltada ao time de QA e pensada para rodar num servidor interno.
+## 🧭 V1 (em teste como v2.0.0-beta.1)
+Versão voltada ao time de QA e pensada para rodar num servidor interno. Ela sai como `v2.0.0` (a tag `v1.0.0` é o dashboard anterior). Para testar, siga o [guia do beta](docs/BETA-TESTING.md).
 - [x] **Etapa 1, epic em cada ticket:** epic pai no Jira, hierarquia até o Epic no Azure DevOps, label no Trello e label ou milestone no GitHub. Cada conexão escolhe a origem (#13 a #15)
 - [x] **Etapa 2, novo vs recorrente:** reabertos (pelo histórico de status) e repetidos (label ou link de duplicata), com métricas por período e por epic na API (#16)
 - [x] **Etapa 3, nova tela inicial:** filtros, contadores, tendência semanal, epics com mais problemas e listas de tickets (#17)
 - [x] **Etapa 4, limpeza:** sai o código das seções antigas, e os dados de demonstração ganham bugs repetidos e duplicados (#18)
-- [ ] Conectores testados em contas reais (Jira, GitHub, Azure DevOps e Trello)
+- [ ] Conectores testados em contas reais (Jira, GitHub, Azure DevOps e Trello): é o que o beta vai validar
 - [x] **Docker Compose no CI:** todo PR faz o build das imagens, sobe a stack e confere API, tela, proxy de conexões, reinício e banco vazio (#19)
 
 ---
