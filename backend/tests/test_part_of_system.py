@@ -7,6 +7,7 @@ from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session
 
 from app.api.ingest import upsert_issue
+from app.api.metrics import get_dashboard_issues
 from app.db.base import Base
 from app.db.migrate import _alembic_config
 from app.db.models import Connection, Issue, Module
@@ -134,6 +135,16 @@ def test_tickets_without_connection_keep_global_modules_by_name(db):
     # Uma conexão não reaproveita a parte do sistema global de mesmo nome
     upsert_issue(db, _ticket("SHOP-1", epic=("SHOP-12", "Checkout")), connection_id="conn-shop")
     assert _module_of(db, "SHOP-1").id != legacy.id
+
+
+def test_board_links_the_part_of_the_system(db):
+    shop_epic = ("SHOP-12", "Checkout", "https://shop.atlassian.net/browse/SHOP-12")
+    upsert_issue(db, _ticket("SHOP-1", epic=shop_epic), connection_id="conn-shop")
+    upsert_issue(db, _ticket("SHOP-2"), connection_id="conn-shop")
+
+    rows = {r["external_key"]: r for r in get_dashboard_issues(limit=25, db=db)}
+    assert (rows["SHOP-1"]["module_name"], rows["SHOP-1"]["module_url"]) == ("Checkout", shop_epic[2])
+    assert (rows["SHOP-2"]["module_name"], rows["SHOP-2"]["module_url"]) == ("No epic", None)
 
 
 def test_migration_marks_connections_for_a_full_sync(tmp_path):

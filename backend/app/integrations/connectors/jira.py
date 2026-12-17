@@ -53,6 +53,7 @@ class JiraConnector(Connector):
     supports_webhooks = True
     # O changelog vem na própria busca
     history_on_incremental = True
+    module_sources = (("epic", "Epic"), ("field:components", "Component"), ("labels", "Label with prefix"))
 
     def default_mapping(self) -> ConnectorMapping:
         return ConnectorMapping(

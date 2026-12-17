@@ -76,7 +76,7 @@ export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardE
               <th className="py-3 pr-4 font-semibold">Source</th>
               <th className="py-3 px-3 font-semibold">Key</th>
               <th className="py-3 px-3 font-semibold">Title</th>
-              <th className="py-3 px-3 font-semibold">Module</th>
+              <th className="py-3 px-3 font-semibold">Epic / area</th>
               <th className="py-3 px-3 text-center font-semibold">Severity</th>
               <th className="py-3 px-3 text-center font-semibold">Status</th>
               <th className="py-3 pl-4 text-right font-semibold">Environment</th>
@@ -133,7 +133,19 @@ export function BoardExplorer({ tickets, onSyncComplete, sourceChanges }: BoardE
                   </div>
                 </td>
                 <td className="py-3 px-3 text-xs text-slate-300">
-                  {t.module_name}
+                  {t.module_url ? (
+                    <a
+                      href={t.module_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline decoration-slate-600 underline-offset-2 hover:text-indigo-300 hover:decoration-indigo-400"
+                      title={`Open ${t.module_name} in ${t.provider}`}
+                    >
+                      {t.module_name}
+                    </a>
+                  ) : (
+                    t.module_name
+                  )}
                 </td>
                 <td className="py-3 px-3 text-center">
                   <span
