@@ -1,7 +1,7 @@
 # QA Metrics Dashboard
 
 > **New and recurring bugs from Jira, Azure DevOps, GitHub and Trello**  
-> *Release: v2.0.0-beta.1 (em teste) · anterior: v1.0.0*
+> *Release: v2.0.0-beta.2 (em teste) · anterior: v1.0.0*
 
 ## 🎯 Visão Geral
 O **QA Metrics Dashboard** é o espaço de trabalho do time de QA para os bugs que chegam de várias ferramentas (**Jira Cloud**, **GitHub Issues**, **Azure DevOps Boards** e **Trello**). A partir da data de criação e do histórico de status de cada ticket, a tela inicial responde a 3 perguntas:
@@ -15,7 +15,7 @@ A tela está descrita em [`docs/FEATURES.md`](docs/FEATURES.md), e o plano e as 
 
 ---
 
-## 🧭 V1 (em teste como v2.0.0-beta.1)
+## 🧭 V1 (em teste como v2.0.0-beta.2)
 Versão voltada ao time de QA e pensada para rodar num servidor interno. Ela sai como `v2.0.0` (a tag `v1.0.0` é o dashboard anterior). Para testar, siga o [guia do beta](docs/BETA-TESTING.md).
 - [x] **Etapa 1, epic em cada ticket:** epic pai no Jira, hierarquia até o Epic no Azure DevOps, label no Trello e label ou milestone no GitHub. Cada conexão escolhe a origem (#13 a #15)
 - [x] **Etapa 2, novo vs recorrente:** reabertos (pelo histórico de status) e repetidos (label ou link de duplicata), com métricas por período e por epic na API (#16)
