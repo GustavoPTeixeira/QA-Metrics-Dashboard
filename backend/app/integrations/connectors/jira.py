@@ -227,6 +227,7 @@ class JiraConnector(Connector):
         if legacy:
             url = f"{base}/rest/api/3/search"
             res = client.get(url, params=params)
+        _require_login(res)
 
         issues: list[dict] = []
         while True:
@@ -367,6 +368,25 @@ def _links_of(fields: dict) -> list[TicketLink] | None:
             if link_type and other:
                 links.append(TicketLink(link_type, other, is_copy))
     return links
+
+
+def _require_login(res: httpx.Response) -> None:
+    """
+    Com email/token recusados o Jira Cloud não devolve erro: responde como visitante anônimo
+    (HTTP 200, busca vazia) e só avisa no header. Sem esta checagem o sync dá "ok" com 0 tickets.
+    """
+    reason = res.headers.get("x-seraph-loginreason", "")
+    if "AUTHENTICATION_DENIED" in reason:
+        raise ConnectorError(
+            "Jira is asking for a CAPTCHA after failed sign-ins. "
+            "Sign in to Jira once in the browser, then try again."
+        )
+    if "AUTHENTICATED_FAILED" in reason:
+        raise ConnectorError(
+            "Jira didn't accept the email and API token, so it answered as a visitor without access. "
+            "Use the email of the Atlassian account that created the token, "
+            'and a token made with "Create API token" (without scopes).'
+        )
 
 
 def _json(res: httpx.Response, base: str) -> Any:
