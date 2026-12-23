@@ -9,7 +9,7 @@ Everything runs on your machine. Your token is stored there, encrypted, and is o
 ## What you need
 
 - **Docker:** Docker Desktop (Windows or macOS) or Docker Engine with the Compose plugin (Linux).
-- **Git**, or download the code as a zip from the [release page](https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard/releases/tag/v2.0.0-beta.1).
+- **Git**, or download the code as a zip from the [release page](https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard/releases/tag/v2.0.0-beta.2).
 - **Ports 3000 and 8000** free.
 - **An account** in Jira Cloud, Azure DevOps, GitHub or Trello, with a project or board that has some bugs, and a **read-only token** (step 2).
 
@@ -18,7 +18,7 @@ Everything runs on your machine. Your token is stored there, encrypted, and is o
 ```bash
 git clone https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard.git
 cd QA-Metrics-Dashboard
-git checkout v2.0.0-beta.1
+git checkout v2.0.0-beta.2
 docker compose up --build
 ```
 
