@@ -1,6 +1,8 @@
 services:
   backend:
     build: ./backend
+    # Volta sozinho quando o Docker ou o servidor reiniciam
+    restart: unless-stopped
     ports:
       - "8000:8000"
     environment:
@@ -9,7 +11,8 @@ services:
       - CONNECTION_SECRET_KEY_FILE=/data/connection_secret.key
       # Troque antes de expor fora da sua máquina (o frontend usa a mesma chave)
       - INGEST_API_KEY=${INGEST_API_KEY:-qa-secret-token}
-      - CORS_ORIGINS=http://localhost:3000
+      # Endereço em que as pessoas abrem o dashboard (num servidor: http://nome-do-servidor:3000)
+      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
       # Servidores internos que os conectores podem acessar (ex.: Azure DevOps Server na rede)
       - CONNECTOR_ALLOWED_HOSTS=${CONNECTOR_ALLOWED_HOSTS:-}
       # 0 = começa vazio, pronto para conectar uma ferramenta (padrão); 1 = dados de demonstração num banco vazio
@@ -24,6 +27,7 @@ services:
         # Navegador -> API (métricas públicas). Fica gravada no build: se mudar,
         # rode "docker compose build frontend". CORS_ORIGINS do backend deve aceitar a origem do dashboard.
         - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    restart: unless-stopped
     ports:
       - "3000:3000"
     environment:

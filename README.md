@@ -160,9 +160,40 @@ Cada conexão sincroniza sozinha no intervalo escolhido (padrão: 30 min; pode s
 
 O frontend roda o build de produção do Next (`next build` + `next start`), sem hot reload: para desenvolver, use a Opção 2. A URL da API usada pelo navegador (`NEXT_PUBLIC_API_URL`) é gravada no build; se mudar, rode `docker compose build frontend`.
 
-O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. A instalação começa vazia: abra o dashboard, clique em **Open Connections** e conecte sua ferramenta. Para conhecer a tela com dados de demonstração, suba com `SEED_DEMO_DATA=1 docker compose up --build` (eles só entram num banco vazio). Antes de expor fora da sua máquina, defina outra chave: `INGEST_API_KEY=... docker compose up --build`.
+O banco e a chave que cifra as credenciais ficam no volume `qa_data`, então sobrevivem a rebuilds. A instalação começa vazia: abra o dashboard, clique em **Open Connections** e conecte sua ferramenta. Para conhecer a tela com dados de demonstração, suba com `SEED_DEMO_DATA=1 docker compose up --build` (eles só entram num banco vazio). Antes de usar fora da sua máquina, siga [Instalar num servidor interno](#instalar-num-servidor-interno).
 
-Para conferir a stack de ponta a ponta, rode `bash scripts/compose-smoke.sh` (precisa de Docker, `curl` e `jq`; no Windows, pelo Git Bash ou WSL). Ele faz o build, sobe tudo num projeto à parte (`qa-metrics-smoke`), testa API, tela, proxy de conexões, reinício e banco vazio, e apaga o que criou no final. Não mexe numa instalação que já exista, mas precisa das portas 8000 e 3000 livres. O CI roda o mesmo script em todo PR (job "Docker Compose").
+Para conferir a stack de ponta a ponta, rode `bash scripts/compose-smoke.sh` (precisa de Docker, `curl` e `jq`; no Windows, pelo Git Bash ou WSL). Ele faz o build, sobe tudo num projeto à parte (`qa-metrics-smoke`), testa API, tela, proxy de conexões, CORS, reinício e banco vazio, e apaga o que criou no final. Não mexe numa instalação que já exista (ignora o `.env` da pasta), mas precisa das portas 8000 e 3000 livres. O CI roda o mesmo script em todo PR (job "Docker Compose").
+
+#### Instalar num servidor interno
+Num servidor, as pessoas abrem o dashboard pelo nome ou IP da máquina (ex.: `http://qa-server:3000`), e o navegador busca as métricas direto na API (`http://qa-server:8000`). Por isso, três valores mudam. Crie um arquivo `.env` na pasta do projeto, ao lado do `docker-compose.yml` (ele fica fora do git):
+
+```ini
+# Endereço da API visto pelo navegador (fica gravado no build do frontend)
+NEXT_PUBLIC_API_URL=http://qa-server:8000
+# Endereço do dashboard, que a API aceita (CORS)
+CORS_ORIGINS=http://qa-server:3000
+# Chave longa e aleatória, só deste servidor (ex.: openssl rand -hex 32)
+INGEST_API_KEY=troque-por-uma-chave-longa
+```
+
+Depois suba tudo em segundo plano:
+
+```bash
+docker compose up -d --build
+```
+
+- **Rede:** as portas 3000 e 8000 precisam estar abertas para as máquinas que vão usar o dashboard. Não há login, então deixe o dashboard só na rede interna.
+- **Reinício:** os containers voltam sozinhos quando o Docker ou o servidor reiniciam.
+- **Mudou o endereço:** atualize o `.env` e rode `docker compose up -d --build` de novo, porque a URL da API fica gravada no build do frontend.
+- **Nova versão:** `git pull` (ou `git checkout` da tag nova) e `docker compose up -d --build`. Os dados ficam no volume.
+- **Backup:** o banco e a chave que cifra os tokens ficam no volume `qa_data`. Guarde os dois juntos: sem a chave, os tokens precisam ser digitados de novo.
+
+  ```bash
+  docker compose exec backend python -c "import sqlite3; sqlite3.connect('/data/qa_metrics.db').backup(sqlite3.connect('/data/backup.db'))"
+  docker compose cp backend:/data/backup.db ./qa_metrics-backup.db
+  docker compose cp backend:/data/connection_secret.key ./connection_secret-backup.key
+  ```
+- **Webhooks:** só funcionam se a ferramenta alcançar o servidor. Sem isso, o sync automático (a cada 30 min, por padrão) mantém os dados em dia.
 
 ---
 
@@ -205,7 +236,7 @@ Acesse o dashboard em: `http://localhost:3000`
 | `INGEST_API_KEY` | backend **e** frontend (servidor) | `qa-secret-token` no backend; sem padrão no frontend | Protege ingestão, webhooks e conexões. Use o mesmo valor nos dois |
 | `CONNECTION_SECRET_KEY` | backend | — | Chave Fernet que cifra as credenciais salvas. Sem ela, uma chave é gerada em `CONNECTION_SECRET_KEY_FILE` |
 | `CONNECTION_SECRET_KEY_FILE` | backend | `.connection_secret.key` | Onde a chave gerada fica. Faça backup junto com o banco: sem ela, as credenciais precisam ser digitadas de novo |
-| `CORS_ORIGINS` | backend | `http://localhost:3000` | Origens que podem chamar a API pelo navegador (separadas por vírgula) |
+| `CORS_ORIGINS` | backend | `http://localhost:3000` | Origens que podem chamar a API pelo navegador (separadas por vírgula). Num servidor, o endereço do dashboard |
 | `NEXT_PUBLIC_API_URL` | frontend (navegador) | `http://localhost:8000` | URL da API para as métricas. Gravada no build (no Docker: argumento de build) |
 | `BACKEND_URL` | frontend (servidor) | `NEXT_PUBLIC_API_URL` | URL da API vista pelo servidor do Next (no Docker: `http://backend:8000`) |
 | `SYNC_MAX_TICKETS` | backend | `5000` | Máximo de tickets por sync de uma conexão |
