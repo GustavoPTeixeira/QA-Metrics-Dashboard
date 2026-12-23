@@ -17,7 +17,7 @@ from app.db.models import Issue, IssueTransition
 from app.domain.enums import FoundIn, IssueStatus, IssueType, Severity
 from app.integrations.connectors import CONNECTORS, get_connector, normalize
 from app.integrations.connectors.azure_devops import AzureDevOpsConfig
-from app.integrations.connectors.base import RawTicket, TicketLink, http_client
+from app.integrations.connectors.base import ConnectorError, RawTicket, TicketLink, http_client
 from app.integrations.connectors.jira import JiraConfig
 from app.integrations.connectors.mapping import ConnectorMapping, phrase_match
 from app.integrations.connectors.trello import TrelloConfig, board_id_from
@@ -201,6 +201,22 @@ def test_jira_severity_from_custom_field_is_requested_and_mapped():
 
     assert "customfield_10042" in seen[0].url.params["fields"]
     assert normalize(raw, mapping).severity == Severity.CRITICAL
+
+
+@pytest.mark.parametrize(
+    ("reason", "message"),
+    [("AUTHENTICATED_FAILED", "didn't accept the email and API token"), ("AUTHENTICATION_DENIED", "CAPTCHA")],
+)
+def test_jira_rejected_login_is_an_error_not_an_empty_project(reason, message):
+    # Login recusado: o Jira Cloud responde 200 como visitante anônimo, com a busca vazia
+    jira = get_connector("jira")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"issues": [], "isLast": True}, headers={"X-Seraph-LoginReason": reason})
+
+    config = JiraConfig(base_url="acme.atlassian.net", email="qa@acme.test", api_token="wrong", project_key="shop")
+    with pytest.raises(ConnectorError, match=message):
+        jira.fetch(config, jira.default_mapping(), 50, transport=httpx.MockTransport(handler))
 
 
 def test_github_closed_as_not_planned_stays_out_of_mttr():
