@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-22 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep (#22) · `v2.0.0-beta.1` published · Internal server install fix (#23) · `v2.0.0-beta.2` prep in review (#24)
+> Status as of 2026-12-22 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep (#22) · `v2.0.0-beta.1` published · Internal server install fix (#23) · `v2.0.0-beta.2` published (#24) · Rejected Jira login shows an error (#25)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -56,7 +56,7 @@ V1 = what M1 and M2 already deliver, plus:
 | 2 | **New vs recurring:** reopened (from history) + repeated (links or labels); metrics by period and epic in the API | Done (#16) |
 | 3 | **New home screen:** new / recurring / open counters, weekly trend, epics with the most problems, recurring and new ticket lists, filters (period, tool/team, epic, type). Replaces the old sections on the screen | Done (#17) |
 | 4 | **Clean up:** delete the components that left the screen in stage 3 (test pass rate, flakiness, quarantine table and "Isolate in CI", executive KPIs, severity heatmap) and the unused risk score and defect density. The KPI endpoints stay for the PDF report. Update the README feature list. **Demo data:** add repeated bugs and duplicate reports, so a fresh install shows every part of the home screen | Done (#18) |
-| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | Needs test projects and tokens; the v2.0.0 beta outside test covers it |
+| 5 | Check the connectors against real accounts (Jira, GitHub, Azure DevOps, Trello) | In progress: GitHub and Jira Cloud connected to real projects (the Jira check found #25). Azure DevOps and Trello still need test projects and tokens; the v2.0.0 beta outside test covers them |
 | 6 | **Docker Compose in CI:** every PR builds the images, starts the stack and checks the API, the screen, the connections proxy, a restart and an empty start (`scripts/compose-smoke.sh`) | Done (#19) |
 
 ### Out of V1
@@ -151,6 +151,10 @@ Decides whether the model needs a ticket type and whether views filter on it.
 Decides how carefully stored credentials must be protected (encryption at rest, key management).
 - [x] Self-hosted  - [ ] Hosted  — **Decided 2026-11-08:** saved credentials encrypted with a key from an env var
 
+### D10 — Do epics count as tickets?
+Seen on a real Jira project (2026-12-22) that had only epics. With "All types", each epic counts as a "New" ticket (under the Story type) and is its own part of the system, so "Where problems concentrate" got one row of 1 per epic. The default view (Bugs) isn't affected. Leaving epics out, since they only group tickets, would apply to the counters, the epic list and the ticket lists; the board would still show them. Azure DevOps epics would follow the same rule.
+- [ ] Leave epics out  - [ ] Count them, as today  - [ ] Other: ___
+
 ---
 
 ## 3. Roadmap
@@ -191,7 +195,7 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Scheduled automatic sync (feature, approved) | Each connection syncs on its own interval (default 30 min; 15 min to once a day, or off), set in the connection form. Automatic runs fetch only what changed since the last sync (Jira JQL `updated`, GitHub `since`, Azure DevOps WIQL `ChangedDate`, Trello last activity), with a 10-minute overlap. A full run happens on the first sync, once a day, after the mapping or filter changes, and with the "Full resync" button. Incremental runs bring Jira history; for the other tools the daily full run replaces the transitions with the real history. At most 2 syncs run at once. `SYNC_SCHEDULER=0` turns it off server-wide. |
 | ✅ Tickets removed at the source (feature, approved) | A full sync that brought every ticket marks the connection's missing tickets "Removed at source" (deleted in the tool or outside the connection's filter). They stay on the board, dimmed with a badge, and are left out of every metric. Delete webhooks (GitHub, Jira, Azure DevOps) mark them right away; a ticket that comes back is unmarked. Safety: nothing is marked when the sync hit `SYNC_MAX_TICKETS` or the tool returned no tickets at all. |
 | ✅ Dashboard refresh after automatic syncs (fix) | While the tab is visible the dashboard checks the connections every 60 s (and again when the tab comes back). When a scheduled sync ends or a webhook arrives, the board, KPIs and connections panel reload on their own. |
-| Check the connectors against real accounts | Tests use fakes written from each tool's API docs; none has been run against a live Jira, GitHub, Azure DevOps or Trello yet. |
+| Check the connectors against real accounts | Tests use fakes written from each tool's API docs. Live so far (2026-12-22): GitHub (a public repo, no token) and Jira Cloud. Jira answered a rejected login as an empty project, so the sync said "ok" with 0 tickets; fixed in #25. Azure DevOps and Trello not yet. Tracked as V1 item 5. |
 | Real login | The dashboard has no users yet: anyone who can open it can manage connections. **Not in V1** (internal server, decided 2026-12-16); needed before exposing it. |
 
 ### M3 — QA workspace (the new home screen)
