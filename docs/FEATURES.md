@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-17, branch `fix-empty-board` (empty board fix and beta prep, not merged into `main` yet).
+> As of 2026-12-22, branch `server-install` (internal server install, not merged into `main` yet).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
@@ -160,6 +160,7 @@ Here SHOP-104 was deleted in Jira and a Full resync ran. The ticket stays on the
 
 **Operations**
 - `docker compose up --build` starts everything; data lives in a volume.
+- **Internal server:** a `.env` file sets the API address, the dashboard address (CORS) and the key. Containers restart on their own. The README has the steps, the ports to open and a backup command.
 - Every PR builds the Docker images, starts the stack and checks the API, the screen, the connections proxy, a restart and an empty start (`scripts/compose-smoke.sh`). The same script can check a server before installing: it uses its own project name and stops if ports 8000 or 3000 are busy.
 - Database migrations run on startup. A new install starts empty, so the first screen asks to connect a tool. Demo data is opt-in (`SEED_DEMO_DATA=1`) and only loads into an empty database; it includes reopened, repeated and duplicate bugs, so every part of the home screen has something to show.
 

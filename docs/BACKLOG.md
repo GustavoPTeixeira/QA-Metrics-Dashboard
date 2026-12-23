@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-17 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep in review (#22) · Next: `v2.0.0-beta.1` pre-release for outside testers
+> Status as of 2026-12-22 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep (#22) · `v2.0.0-beta.1` published · Internal server install fix in review (#23)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -260,6 +260,8 @@ Branch: `m2-reliable-sync`. Slice 1 (saved connections), slice 2 (complete impor
 | ✅ Run Alembic migrations on startup (M2 slice 1) |
 | ✅ Docker no longer reseeds on every start: data lives in a `qa_data` volume and demo data is only loaded into an empty DB (`SEED_DEMO_DATA=1`) |
 | ✅ New installs start empty (`SEED_DEMO_DATA` defaults to `0`): the first screen asks to connect a tool. Demo data is opt-in (`SEED_DEMO_DATA=1` in Docker, `python -m app.seeds.cli --if-empty` locally). The Docker Compose CI job checks the default |
+| ✅ Internal server install: `CORS_ORIGINS` can be set in Docker Compose. It was fixed to `http://localhost:3000`, so a dashboard opened as `http://server:3000` couldn't load the numbers. Containers restart on their own (`restart: unless-stopped`). README steps with a `.env` file, the ports to open and a backup command. The CI job checks that `CORS_ORIGINS` is honored and ignores a local `.env` |
+| Optional: send the browser's metric calls through the Next proxy too, so a server needs only port 3000 and no CORS |
 | ✅ Frontend Docker image runs the production build (`next build` + `next start`, non-root user); the browser's API URL is a build arg; `.dockerignore` keeps local `node_modules`, databases and the secret key out of the images. The images are built and the stack is run in CI on every PR since #19 (no Docker on the dev machine) |
 | ✅ CI on PRs and `main` (`.github/workflows/ci.yml`): pytest on Python 3.12 and 3.14; `next typegen` + `tsc --noEmit`, eslint and `next build` on Node 22. Since #19, also the Docker Compose stack and a manual "Run workflow" button |
 | Postgres in docker-compose: after V1, with the Kubernetes track (SQLite is enough on one internal server) |
