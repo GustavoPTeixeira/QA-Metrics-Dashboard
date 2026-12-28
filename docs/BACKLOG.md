@@ -153,7 +153,7 @@ Decides how carefully stored credentials must be protected (encryption at rest, 
 
 ### D10 — Do epics count as tickets?
 Seen on a real Jira project (2026-12-22) that had only epics. With "All types", each epic counts as a "New" ticket (under the Story type) and is its own part of the system, so "Where problems concentrate" got one row of 1 per epic. The default view (Bugs) isn't affected. Leaving epics out, since they only group tickets, would apply to the counters, the epic list and the ticket lists; the board would still show them. Azure DevOps epics would follow the same rule.
-- [ ] Leave epics out  - [ ] Count them, as today  - [ ] Other: ___
+- [x] Leave epics out  - [ ] Count them, as today  - [ ] Other: ___  — **Decided 2026-12-24:** an epic doesn't count as a ticket, but it still groups its tickets in "Where problems concentrate", so we see which epics have the most problems. Epics get their own type ("Epic"), shown on the board and left out of the type filter
 
 ---
 

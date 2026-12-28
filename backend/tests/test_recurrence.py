@@ -108,6 +108,26 @@ def test_migration_adds_the_marks_and_asks_for_a_full_sync(tmp_path):
         engine.dispose()
 
 
+def test_migration_asks_for_a_full_sync_to_mark_the_epics(tmp_path):
+    url = f"sqlite:///{(tmp_path / 'qa.db').as_posix()}"
+    cfg = _alembic_config(url)
+    command.upgrade(cfg, "f3a8c2e5b9d1")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO connections (id, name, provider, config_encrypted, needs_full_sync, "
+                "created_at, updated_at) "
+                "VALUES ('c1', 'Shop', 'jira', 'x', 0, '2026-12-24 12:00:00', '2026-12-24 12:00:00')"
+            ))
+        command.upgrade(cfg, "head")
+        with engine.connect() as conn:
+            # Os épicos já gravados estão como Story: o próximo sync grava o tipo Epic
+            assert conn.execute(text("SELECT needs_full_sync FROM connections WHERE id = 'c1'")).scalar_one()
+    finally:
+        engine.dispose()
+
+
 def _jira_link(other, side, name="Duplicate"):
     return {
         "type": {"name": name, "inward": f"is {name.lower()}d by", "outward": f"{name.lower()}s"},
@@ -242,6 +262,7 @@ def _seed(session):
     # Fora das contas
     ticket("SHOP-30", _at(12, 3), "checkout", removed=True)
     ticket("SHOP-31", _at(12, 3), "checkout", kind="Story")
+    ticket("SHOP-100", _at(12, 2), "checkout", kind="Epic")  # o próprio épico Checkout (D10)
     ticket("SHOP-32", _at(12, 15), "no-epic")  # depois do período
     ticket("SHOP-33", _at(10, 1), "checkout", [(RESOLVED, _at(10, 2)), (OPEN, _at(11, 28))])  # reaberto antes
     session.commit()
@@ -330,8 +351,10 @@ def test_filters_by_connection_epic_and_type(seeded):
     assert [m["name"] for m in payments["modules"]] == ["Payments"]
     # O original de SHOP-12 está em outro épico: SHOP-12 continua repetido
     assert [search["totals"][k] for k in ("new", "recurring", "duplicate_reports", "open")] == [0, 2, 1, 4]
-    # Todos os tipos: a story SHOP-31 entra como nova
+    # Todos os tipos: a story SHOP-31 entra como nova; o épico SHOP-100 não conta, mas agrupa os tickets dele
     assert [all_types["totals"][k] for k in ("new", "open")] == [4, 15]
+    checkout = next(m for m in all_types["modules"] if m["name"] == "Checkout")
+    assert [checkout[k] for k in ("new", "recurring", "open")] == [2, 3, 6]
 
 
 @pytest.fixture

@@ -59,6 +59,8 @@ class IssueType(str, Enum):
     BUG = "Bug"
     STORY = "Story"
     TASK = "Task"
+    # Só agrupa tickets (D10): aparece no board, mas não conta como ticket na tela inicial
+    EPIC = "Epic"
     OTHER = "Other"
 
     @classmethod
@@ -69,7 +71,9 @@ class IssueType(str, Enum):
             return cls.OTHER
         if "bug" in value or "defect" in value or "incident" in value:
             return cls.BUG
-        if "story" in value or "feature" in value or "requirement" in value or "epic" in value:
+        if "epic" in value:
+            return cls.EPIC
+        if "story" in value or "feature" in value or "requirement" in value:
             return cls.STORY
         if "task" in value or "chore" in value:
             return cls.TASK

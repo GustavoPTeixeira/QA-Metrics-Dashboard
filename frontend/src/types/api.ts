@@ -11,7 +11,7 @@ export interface BoardTicket {
   // Display name da ferramenta de origem ("Jira", "GitHub", "Azure DevOps", "Trello", ...)
   provider: string;
   project: string | null;
-  issue_type: "Bug" | "Story" | "Task" | "Other";
+  issue_type: "Bug" | "Story" | "Task" | "Epic" | "Other";
   assignee: string | null;
   raw_status: string | null;
   source_url: string | null;

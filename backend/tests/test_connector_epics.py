@@ -3,6 +3,7 @@ import json
 
 import httpx
 
+from app.domain.enums import IssueType
 from app.integrations.connectors import get_connector, normalize
 from app.integrations.connectors.azure_devops import AzureDevOpsConfig
 from app.integrations.connectors.base import EpicRef
@@ -58,8 +59,10 @@ def test_jira_epic_comes_from_the_parent_or_the_ticket_itself():
     ticket = normalize(bug, jira.default_mapping())
     assert (ticket.module_name, ticket.module_key, ticket.module_source) == ("Checkout", "SHOP-12", "epic")
 
-    # O próprio épico é a parte do sistema dele
-    assert jira.parse_webhook({"issue": checkout}).epic.key == "SHOP-12"
+    # O próprio épico é a parte do sistema dele e não conta como ticket (D10), mesmo com o tipo traduzido
+    epic = jira.parse_webhook({"issue": checkout})
+    assert epic.epic.key == "SHOP-12"
+    assert normalize(epic, jira.default_mapping()).issue_type == IssueType.EPIC
 
     # Sem hierarchyLevel no payload, vale o nome do tipo
     old = jira.parse_webhook(
@@ -159,6 +162,7 @@ def test_azure_devops_epic_is_the_item_itself_or_found_in_the_sync():
     # Um Epic é a parte do sistema dele
     epic = ado.parse_webhook({"resource": _ado_item(40, "Epic", title="Checkout")})
     assert epic.epic == EpicRef("ADO-40", "Checkout", f"{ADO_ORG}/_workitems/edit/40")
+    assert normalize(epic, ado.default_mapping()).issue_type == IssueType.EPIC
 
 
 def test_azure_devops_sync_climbs_to_the_epic_level_by_level():
