@@ -50,6 +50,7 @@ def test_issue_type_normalization():
     assert IssueType.from_raw("Bug") == IssueType.BUG
     assert IssueType.from_raw("Production Incident") == IssueType.BUG
     assert IssueType.from_raw("User Story") == IssueType.STORY
+    assert IssueType.from_raw("Epic") == IssueType.EPIC
     assert IssueType.from_raw("Sub-task") == IssueType.TASK
     assert IssueType.from_raw("Spike") == IssueType.OTHER
     assert IssueType.from_raw(None) == IssueType.OTHER

@@ -21,7 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Query, Session
 
 from app.db.models import Connection, Issue, IssueTransition, Module
-from app.domain.enums import IssueStatus, Provider
+from app.domain.enums import IssueStatus, IssueType, Provider
 
 UNRESOLVED = (IssueStatus.OPEN, IssueStatus.IN_PROGRESS)
 DONE = (IssueStatus.RESOLVED, IssueStatus.CLOSED)
@@ -91,7 +91,8 @@ def as_utc(value: datetime) -> datetime:
 
 def _filtered(query: Query, filters: RecurrenceFilters) -> Query:
     """Tickets que entram nas contas: ainda existem na ferramenta e estão no recorte."""
-    query = query.filter(Issue.removed_at_source_at.is_(None))
+    # Épico não conta como ticket (D10): ele só agrupa, e os tickets dele contam no épico
+    query = query.filter(Issue.removed_at_source_at.is_(None), Issue.issue_type != IssueType.EPIC.value)
     if filters.issue_type:
         query = query.filter(Issue.issue_type == filters.issue_type)
     if filters.connection_ids:

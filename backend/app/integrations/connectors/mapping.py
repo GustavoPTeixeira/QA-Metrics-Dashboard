@@ -239,7 +239,11 @@ def normalize(raw: RawTicket, mapping: ConnectorMapping) -> IssueIngestPayload:
     module_name, module_key, module_url = resolve_module(raw, mapping)
     recurring_label, duplicate_links = resolve_recurrence(raw, mapping)
 
-    if raw.raw_type:
+    if raw.epic is not None and raw.epic.key == raw.external_key:
+        # O ticket é o próprio épico (Jira pelo nível na hierarquia, Azure DevOps pelo tipo),
+        # qualquer que seja o nome do tipo no idioma da ferramenta
+        issue_type = IssueType.EPIC
+    elif raw.raw_type:
         issue_type = mapping.type_map.get(norm(raw.raw_type)) or IssueType.from_raw(raw.raw_type)
     elif any(phrase_match(b, label) for b in mapping.bug_labels for label in raw.labels):
         issue_type = IssueType.BUG

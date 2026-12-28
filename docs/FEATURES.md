@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-22, branch `beta-2` (`v2.0.0-beta.2` prep, not merged into `main` yet).
+> As of 2026-12-24: `v2.0.0-beta.2`, plus the Jira login fix (#25) and D10, epics don't count as tickets.
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
@@ -48,7 +48,7 @@ Clicking New, Recurring or Duplicate reports opens that list below.
 Both are in the screenshot above.
 
 - **New and recurring per week:** stacked bars, Monday to Sunday. Weeks cut by the period are marked "partial". Hovering over or focusing a bar shows its numbers, and "Show table" shows them all as a table.
-- **Where problems concentrate:** the epics (or other areas) with the most new and recurring tickets come first, with their open tickets. It shows the top 8, then "Show all". The name links to the epic in the tool; when two epics share a name, the team appears next to it. "No epic" groups the tickets without one.
+- **Where problems concentrate:** the epics (or other areas) with the most new and recurring tickets come first, with their open tickets. It shows the top 8, then "Show all". The name links to the epic in the tool; when two epics share a name, the team appears next to it. "No epic" groups the tickets without one. An epic itself doesn't count as a ticket (D10): it only groups the tickets under it.
 
 ### 1.3 Ticket lists
 

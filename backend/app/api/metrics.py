@@ -174,7 +174,8 @@ def recurrence_scope(
         raise HTTPException(status_code=422, detail='"from" must be on or before "to"')
     if (last - first).days >= MAX_PERIOD_DAYS:
         raise HTTPException(status_code=422, detail=f"The period can have at most {MAX_PERIOD_DAYS} days")
-    types = {t.value.lower(): t.value for t in IssueType}
+    # Épico não é opção de filtro: ele não conta como ticket (D10)
+    types = {t.value.lower(): t.value for t in IssueType if t is not IssueType.EPIC}
     wanted = issue_type.strip().lower()
     if wanted != "all" and wanted not in types:
         raise HTTPException(status_code=422, detail=f'"type" must be "all" or one of: {", ".join(types.values())}')
