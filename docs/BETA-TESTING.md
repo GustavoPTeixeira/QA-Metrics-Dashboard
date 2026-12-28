@@ -9,7 +9,7 @@ Everything runs on your machine. Your token is stored there, encrypted, and is o
 ## What you need
 
 - **Docker:** Docker Desktop (Windows or macOS) or Docker Engine with the Compose plugin (Linux).
-- **Git**, or download the code as a zip from the [release page](https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard/releases/tag/v2.0.0-beta.2).
+- **Git**, or download the code as a zip from the [release page](https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard/releases/tag/v2.0.0-beta.3).
 - **Ports 3000 and 8000** free.
 - **An account** in Jira Cloud, Azure DevOps, GitHub or Trello, with a project or board that has some bugs, and a **read-only token** (step 2).
 
@@ -18,7 +18,7 @@ Everything runs on your machine. Your token is stored there, encrypted, and is o
 ```bash
 git clone https://github.com/GustavoPTeixeira/QA-Metrics-Dashboard.git
 cd QA-Metrics-Dashboard
-git checkout v2.0.0-beta.2
+git checkout v2.0.0-beta.3
 docker compose up --build
 ```
 
@@ -26,12 +26,23 @@ With the zip: unzip it and run `docker compose up --build` in that folder.
 
 The first build takes a few minutes. When the logs stop scrolling, open **http://localhost:3000**. You should see **No tickets yet** and an **Open Connections** button.
 
+**Already running an earlier beta?** With git, in the same folder:
+
+```bash
+git fetch --tags
+git checkout v2.0.0-beta.3
+docker compose up --build
+```
+
+Your connections and tickets are kept, and the next sync of each connection is a full one. With the zip, the new folder has a new name, so Docker starts a new, empty database: connect your tool again.
+
 ## 2. Create a read-only token
 
 ### Jira Cloud
 
 - **The form asks for:** Jira URL (`https://your-company.atlassian.net`), Atlassian email, API token, Project key (the prefix of the ticket keys, like `SHOP` in `SHOP-123`) and an optional JQL filter.
 - **Token:** go to [id.atlassian.com → API tokens](https://id.atlassian.com/manage-profile/security/api-tokens) and choose **Create API token** (the option without scopes). The token can read whatever your account can read.
+- **If the preview says Jira didn't accept the email and API token:** use the email of the Atlassian account that created the token, and a token made with **Create API token**. Tokens made with **Create API token with scopes** don't work here.
 - Only Jira Cloud (`*.atlassian.net`) is supported. Jira Server and Data Center are not.
 
 ### Azure DevOps
@@ -71,9 +82,9 @@ The first build takes a few minutes. When the logs stop scrolling, open **http:/
 
 - [ ] The counters (**New**, **Recurring**, **Open now**, **Duplicate reports**) match what you know about the project. Click one to see its tickets.
 - [ ] **New and recurring per week** and **Where problems concentrate** make sense.
-- [ ] The filters at the top: period, team, epic or area, and ticket type. Bugs are shown by default; pick **All types** to see the rest.
+- [ ] The filters at the top: period, team, epic or area, and ticket type. Bugs are shown by default; pick **All types** to see the rest. Epics themselves don't count as tickets: they group the tickets under them.
 - [ ] Reopen a closed bug in your tool, then click **Sync now** in Connections. It should show up as recurring (reopened).
-- [ ] Put your repeat label on a bug, or link it as a duplicate. After **Sync now**, it should count as a repeat or a duplicate report.
+- [ ] Put your repeat label on a bug, or link it as a duplicate (in Jira: **Link work item → duplicates**, not a web link). After **Sync now**, it should count as a repeat if the original bug was already fixed, or as a duplicate report if it was still open.
 - [ ] Edit the connection: change how a status is mapped, save, and check the numbers.
 - [ ] Delete a test bug in your tool (or move it out of the JQL filter), then click **Full resync**. It should stay on the board marked **Removed at source**, out of the numbers.
 - [ ] Stop with `Ctrl+C` and start again with `docker compose up`. Your connection and tickets should still be there.
@@ -98,7 +109,7 @@ docker compose logs backend --tail 200
 
 - **No login:** anyone who can open the dashboard sees every ticket and can manage connections. Run it on your machine or a private network only.
 - **Webhooks:** they need a URL your tool can reach, so on your own machine they won't work. Use the automatic sync (every 30 minutes by default) or **Sync now**. Trello webhooks aren't supported.
-- **First real accounts:** the connectors were tested against fakes built from each tool's documentation. Your test is one of the first against a real account.
+- **Real accounts:** Jira Cloud and GitHub have been checked against real accounts. Azure DevOps and Trello have only been tested against fakes built from their documentation, so if you use one of them, your test is one of the first.
 - **Repeats:** they count only when your team marks them, with a label or a duplicate link.
 - **Board:** it shows the latest 25 tickets, without filters.
 

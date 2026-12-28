@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Features
 
-> As of 2026-12-24: `v2.0.0-beta.2`, plus the Jira login fix (#25) and D10, epics don't count as tickets.
+> As of 2026-12-28: `v2.0.0-beta.3`, with the Jira login fix (#25) and D10, epics don't count as tickets (#27).
 > Screenshots were taken from the running app. The home screen uses the demo dataset plus the recurrence test dataset (the SHOP and PAY tickets); the connection screens use a local fake Jira. No real Jira, GitHub, Azure DevOps or Trello account was used.
 
 ## At a glance
