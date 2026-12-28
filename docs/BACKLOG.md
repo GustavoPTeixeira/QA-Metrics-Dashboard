@@ -1,6 +1,6 @@
 # QA Metrics Dashboard — Backlog & Open Decisions
 
-> Status as of 2026-12-22 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep (#22) · `v2.0.0-beta.1` published · Internal server install fix (#23) · `v2.0.0-beta.2` published (#24) · Rejected Jira login shows an error (#25)
+> Status as of 2026-12-28 · V1 items 1–4 and 6 done (#13–#19) · semver fix (#20) · New installs start empty (#21) · Empty board fix and beta prep (#22) · `v2.0.0-beta.1` published · Internal server install fix (#23) · `v2.0.0-beta.2` published (#24) · Rejected Jira login shows an error (#25) · Epics don't count as tickets, D10 (#27) · `v2.0.0-beta.3` (#28)
 > v1.0.0 roadmap (Phases 0–6) is complete.
 
 ---
@@ -46,7 +46,7 @@ Why this order: daily QA use validates the data (wrong mappings, missing tickets
 - **Delivery:** one pull request for the whole stage, at the end.
 
 ### V1 items
-V1 ships as `v2.0.0` (the `v1.0.0` tag is the earlier executive dashboard). Outside test: pre-releases `v2.0.0-beta.1` and `v2.0.0-beta.2` (adds the internal server install fix), with [`BETA-TESTING.md`](BETA-TESTING.md) and a **Beta feedback** issue form. It is also how item 5 gets checked against real accounts.
+V1 ships as `v2.0.0` (the `v1.0.0` tag is the earlier executive dashboard). Outside test: pre-releases `v2.0.0-beta.1`, `v2.0.0-beta.2` (adds the internal server install fix) and `v2.0.0-beta.3` (a rejected Jira login shows an error; epics don't count as tickets), with [`BETA-TESTING.md`](BETA-TESTING.md) and a **Beta feedback** issue form. It is also how item 5 gets checked against real accounts.
 
 V1 = what M1 and M2 already deliver, plus:
 
